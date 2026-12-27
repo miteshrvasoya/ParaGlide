@@ -13,8 +13,10 @@ the safety rules are the same in both modes.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
+import secrets
 import sqlite3
 import threading
 import time
@@ -28,6 +30,9 @@ PROMOTE_K = 3                       # different workspaces that must agree
 STALE_AFTER = 3                     # observations in a row that no longer show an element
 KEEP_OBSERVATIONS_DAYS = 30
 MAX_PRODUCTS = 2000
+MAX_OWN_PRODUCTS = 50                # sites one workspace can add on its own
+MAX_TOKENS = 10
+HOST = re.compile(r"^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS products (
@@ -54,6 +59,8 @@ CREATE TABLE IF NOT EXISTS observations (id INTEGER PRIMARY KEY, product TEXT NO
   at REAL NOT NULL, signature TEXT NOT NULL, payload TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS vocabulary (workspace TEXT NOT NULL, product TEXT NOT NULL, value TEXT NOT NULL,
   added REAL NOT NULL, PRIMARY KEY (workspace, product, value));
+CREATE TABLE IF NOT EXISTS ext_tokens (id INTEGER PRIMARY KEY, hash TEXT NOT NULL UNIQUE, workspace TEXT NOT NULL,
+  label TEXT NOT NULL DEFAULT '', created REAL NOT NULL, last_used REAL NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS screens_lookup ON screens (product, workspace);
 CREATE INDEX IF NOT EXISTS obs_at ON observations (at);
 """
@@ -109,6 +116,77 @@ class ModelStore:
                 if host == base or host.endswith("." + base):
                     return row["id"]
         return None
+
+    def product_for(self, workspace: str, host: str) -> str | None:
+        """The product for a site, or a new one that only this workspace sees. A site AirHail has not
+        met yet is still learned, but it is private until the team makes it a shared product."""
+        host = (host or "").lower().split(":")[0].strip(".")
+        if not HOST.match(host) or "." not in host and host != "localhost":
+            return None
+        found = self.product_for_host(host, workspace)
+        if found:
+            return found
+        with self.lock:
+            own = self.db.execute("SELECT COUNT(*) FROM products WHERE owner_workspace=?", (workspace,)).fetchone()[0]
+            if own >= MAX_OWN_PRODUCTS:
+                return None
+            return self.add_product(host, host, [host], visibility="private", owner_workspace=workspace)
+
+    # -- extension sign-in -----------------------------------------------------------------------
+    def make_token(self, workspace: str, label: str = "") -> str:
+        """A token for one browser. Only a hash is kept, so a copy of the database can't be used."""
+        token = "axt_" + secrets.token_urlsafe(32)
+        with self.lock, self.db:
+            self._touch_workspace(workspace)
+            rows = self.db.execute("SELECT id FROM ext_tokens WHERE workspace=? ORDER BY created", (workspace,)).fetchall()
+            for old in rows[:max(0, len(rows) - MAX_TOKENS + 1)]:         # the oldest browsers are signed out
+                self.db.execute("DELETE FROM ext_tokens WHERE id=?", (old["id"],))
+            self.db.execute("INSERT INTO ext_tokens (hash, workspace, label, created) VALUES (?,?,?,?)",
+                            (hashlib.sha256(token.encode()).hexdigest(), workspace, label[:60], self.clock()))
+        return token
+
+    def token_workspace(self, token: str) -> str | None:
+        h = hashlib.sha256((token or "").encode()).hexdigest()
+        row = self.db.execute("SELECT id, workspace, last_used FROM ext_tokens WHERE hash=?", (h,)).fetchone()
+        if row is None:
+            return None
+        if self.clock() - row["last_used"] > 300:
+            with self.lock, self.db:
+                self.db.execute("UPDATE ext_tokens SET last_used=? WHERE id=?", (self.clock(), row["id"]))
+        return row["workspace"]
+
+    def tokens(self, workspace: str) -> list[dict]:
+        return [dict(r) for r in self.db.execute(
+            "SELECT id, label, created, last_used FROM ext_tokens WHERE workspace=? ORDER BY created DESC", (workspace,))]
+
+    def revoke_token(self, workspace: str, ident: int) -> bool:
+        with self.lock, self.db:
+            return self.db.execute("DELETE FROM ext_tokens WHERE id=? AND workspace=?", (ident, workspace)).rowcount > 0
+
+    def sharing(self, workspace: str) -> bool:
+        r = self.db.execute("SELECT share FROM workspaces WHERE id=?", (workspace,)).fetchone()
+        return True if r is None else bool(r["share"])
+
+    def summary(self, workspace: str) -> list[dict]:
+        """What AirHail knows about this workspace's apps, for the customer to see."""
+        out = []
+        for p in self.db.execute("SELECT * FROM products WHERE status='active'"):
+            mine = self.db.execute(
+                "SELECT COUNT(*) n, MAX(last_seen) at, SUM(stale) stale FROM screens WHERE product=? AND workspace=?",
+                (p["id"], workspace)).fetchone()
+            if not mine["n"]:
+                continue
+            els = self.db.execute("SELECT COUNT(*) FROM elements WHERE stale=0 AND screen_id IN "
+                                  "(SELECT id FROM screens WHERE product=? AND workspace=?)", (p["id"], workspace)).fetchone()[0]
+            out.append({"product": p["id"], "name": p["name"], "hosts": json.loads(p["host_patterns"]),
+                        "private": p["visibility"] == "private", "screens": mine["n"], "elements": els,
+                        "last_seen": mine["at"], "changed": self.db.execute(
+                            "SELECT COUNT(*) FROM screens WHERE product=? AND workspace=? AND drift>0", (p["id"], workspace)).fetchone()[0]})
+        return sorted(out, key=lambda x: -(x["last_seen"] or 0))
+
+    def visible(self, product: str, workspace: str) -> bool:
+        p = self._product(product)
+        return bool(p) and p["status"] == "active" and (p["visibility"] == "shared" or p["owner_workspace"] == workspace)
 
     def set_status(self, product: str, status: str) -> None:
         """The kill switch: a product that is not "active" is neither learned nor compiled."""
@@ -352,15 +430,22 @@ class ModelStore:
         return {"screens": made_screens, "elements": made_elements}
 
     # -- forgetting ----------------------------------------------------------------------------
-    def forget_workspace(self, workspace: str) -> dict:
-        """Delete everything this workspace taught us. What others already share stays: it is theirs too."""
+    def forget_workspace(self, workspace: str, product: str | None = None) -> dict:
+        """Delete everything this workspace taught us (about one product, or all). What others already
+        share stays: it is theirs too. A private product with nothing left is removed."""
         if not workspace:
             raise ValueError("the shared layer is not a workspace")
+        sel, arg = ("AND product=?", (product,)) if product else ("", ())
         with self.lock, self.db:
-            screens = self.db.execute("DELETE FROM screens WHERE workspace=?", (workspace,)).rowcount
-            obs = self.db.execute("DELETE FROM observations WHERE workspace=?", (workspace,)).rowcount
-            words = self.db.execute("DELETE FROM vocabulary WHERE workspace=?", (workspace,)).rowcount
-            self.db.execute("DELETE FROM workspaces WHERE id=?", (workspace,))
+            screens = self.db.execute(f"DELETE FROM screens WHERE workspace=? {sel}", (workspace, *arg)).rowcount
+            obs = self.db.execute(f"DELETE FROM observations WHERE workspace=? {sel}", (workspace, *arg)).rowcount
+            words = self.db.execute(f"DELETE FROM vocabulary WHERE workspace=? {sel}", (workspace, *arg)).rowcount
+            if product:
+                self.db.execute("DELETE FROM products WHERE id=? AND visibility='private' AND owner_workspace=?", (product, workspace))
+            else:
+                self.db.execute("DELETE FROM products WHERE visibility='private' AND owner_workspace=?", (workspace,))
+                self.db.execute("DELETE FROM ext_tokens WHERE workspace=?", (workspace,))
+                self.db.execute("DELETE FROM workspaces WHERE id=?", (workspace,))
         return {"screens": screens, "observations": obs, "vocabulary": words}
 
     def prune(self, days: int = KEEP_OBSERVATIONS_DAYS) -> int:

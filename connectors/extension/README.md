@@ -45,6 +45,24 @@ For a site to practise on, without any AirHail code, run
 A site can't reach the connection, the microphone, what is remembered or the buttons in the
 panel. It can notice that AirHail is there, and that you are typing in the panel.
 
+## Learning your apps
+
+Off until you switch it on. AirHail can learn how the sites you switched on are laid out, so voice
+commands work on them without anything added to the site.
+
+1. In the customer portal choose **Learned apps** and press **Get a code**.
+2. In the extension's settings, under **Learning your apps**, paste the code and press **Sign this
+   browser in**, then tick **Learn the sites that are on** and save. The extension never sees your
+   password; the code works once, for 5 minutes.
+3. Use the site. Within a minute its screens appear under **Learned apps**, where you can delete
+   them or sign the browser out.
+
+What is sent: the menu path, the names and kinds of fields and buttons, how to find each again, the
+column names of tables, and a field's choices only when they are the app's own short list. Never
+sent: what is typed or selected, table rows, passwords, card or one-time-code fields, query values,
+or anything that looks like an email, number, date or id. The server checks all of it again. While
+learning, nothing is clicked.
+
 ## Wake word
 
 In the settings, tick **Always listen, and act only after a wake word** and type your wake words,

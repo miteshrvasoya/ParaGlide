@@ -79,7 +79,7 @@ class Pages(StaticFiles):
         return response
 
 
-def add_portal(app: FastAPI, settings: Settings, stats: Stats, store: KeyStore | None = None) -> None:
+def add_portal(app: FastAPI, settings: Settings, stats: Stats, store: KeyStore | None = None, model=None) -> None:
     signed_in = SignIns()
     signing_up = SignIns(rate=1 / 900, burst=5)        # five new accounts from one address, then one every 15 minutes
 
@@ -294,6 +294,10 @@ def add_portal(app: FastAPI, settings: Settings, stats: Stats, store: KeyStore |
         answer = JSONResponse({"ok": True}, headers=HEADERS)
         answer.delete_cookie(COOKIE, path="/portal")
         return answer
+
+    if model is not None:                                      # must come before the pages are mounted
+        from .extension_api import add_extension
+        add_extension(app, model, who, again)
 
     # -- the pages -----------------------------------------------------------------------
     if (SITE / "index.html").is_file():

@@ -22,7 +22,8 @@ function tryServer(s: Settings): Promise<string | undefined> {
 $("save").onclick = async () => {
   try {
     const s: Settings = { server: checkServer($("server").value), key: $("key").value.trim(), speak: $("speak").checked,
-      always: $("always").checked, wake: checkWake($("wake").value).join(", "), followUp: $("follow").checked };
+      always: $("always").checked, wake: checkWake($("wake").value).join(", "), followUp: $("follow").checked,
+      learn: $("learn").checked };
     if (s.always) {                                  // ask now, not in the middle of their work
       try { (await navigator.mediaDevices.getUserMedia({ audio: true })).getTracks().forEach((t) => t.stop()); }
       catch { throw new Error("Not saved: always listening needs the microphone. Allow it below first."); }
@@ -59,8 +60,23 @@ async function list(): Promise<void> {
 }
 
 readSettings().then((s) => { $("server").value = s.server; $("key").value = s.key; $("speak").checked = s.speak;
-  $("always").checked = s.always; $("wake").value = s.wake; $("follow").checked = s.followUp;
-  for (const id of ["server", "key", "speak", "always", "wake", "follow", "save"]) $(id).disabled = false;      // not before, or typing is lost
+  $("always").checked = s.always; $("wake").value = s.wake; $("follow").checked = s.followUp; $("learn").checked = s.learn;
+  for (const id of ["server", "key", "speak", "always", "wake", "follow", "learn", "save"]) $(id).disabled = false;      // not before, or typing is lost
 });
+async function signedIn(): Promise<void> {
+  const { signedIn } = await send({ t: "learning" });
+  $("signout").hidden = !signedIn;
+  $("connect").hidden = signedIn;
+  $("code").hidden = signedIn;
+  tell("learnstate", signedIn ? "This browser is signed in." : "Not signed in: nothing is learned until it is.", signedIn);
+}
+$("connect").onclick = async () => {
+  const r = await send({ t: "connect", code: $("code").value });
+  $("code").value = "";
+  tell("connected", r?.error ? r.error.replace(/^Error: /, "") : "Signed in.", !r?.error);
+  signedIn();
+};
+$("signout").onclick = async () => { await send({ t: "signout" }); tell("connected", "Signed out.", true); signedIn(); };
 list();
+signedIn();
 if (location.hash === "#microphone") $("allow").focus();

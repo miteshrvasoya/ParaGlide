@@ -9,7 +9,7 @@ import { Badge } from "./ui";
 
 const NAV: [string, string][] = [
   ["/", "Overview"], ["/usage", "Usage"], ["/failures", "Failures"], ["/setup", "Setup & connection"],
-  ["/settings", "Settings"], ["/activity", "Activity"], ["/help", "Help"],
+  ["/learned", "Learned apps"], ["/settings", "Settings"], ["/activity", "Activity"], ["/help", "Help"],
 ];
 
 function Frame({ children }: { children: ReactNode }) {

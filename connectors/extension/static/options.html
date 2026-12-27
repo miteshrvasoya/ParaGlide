@@ -11,6 +11,13 @@
 <p class="small">Two words work best, such as <b>Hey RX</b> or Hey and a name. Then say the command in the same breath: "Hey RX, open sales bills".</p>
 <label><input id="follow" type="checkbox" disabled> After a command, listen a few seconds more without the wake word</label>
 <button id="save" class="main" disabled>Save and check</button> <span id="saved" role="status"></span>
+<h2>Learning your apps</h2>
+<p>AirHail can learn how the sites you switched on are laid out (the menus, fields and buttons, never what is in them) so voice commands work on them. It never keeps field values, table rows or passwords, and it never presses anything while learning.</p>
+<label><input id="learn" type="checkbox" disabled> Learn the sites that are on</label>
+<p id="learnstate" role="status"></p>
+<p>To sign this browser in, open the customer portal, choose <b>Learned apps</b>, press <b>Get a code</b>, and paste it here.</p>
+<label>Code from the portal<input id="code" type="text" spellcheck="false" maxlength="64" autocomplete="off"></label>
+<button id="connect">Sign this browser in</button> <button id="signout" hidden>Sign out</button> <span id="connected" role="status"></span>
 <h2>Microphone</h2>
 <p>You allow it once, for AirHail. Websites don't get it. It is on after you press the mic, right after a command in hands-free mode, and all the time on sites that are on if you chose to always listen. What is said then goes to your voice server, which ignores it unless it starts with a wake word.</p>
 <button id="allow">Allow the microphone</button> <span id="heard" role="status"></span>

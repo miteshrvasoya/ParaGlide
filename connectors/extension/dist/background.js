@@ -7,7 +7,8 @@
     speak: true,
     always: false,
     wake: "Hey AirHail",
-    followUp: false
+    followUp: false,
+    learn: false
   };
   async function readSettings() {
     return { ...DEFAULTS, ...(await chrome.storage.local.get("settings")).settings };
@@ -111,6 +112,47 @@
       });
     }
   });
+  var waiting = [];
+  var flushTimer;
+  async function token() {
+    return (await chrome.storage.local.get("token")).token;
+  }
+  async function learned(p, o) {
+    if (!(await readSettings()).learn || !(await sites()).includes(p.site) || !o || o.host !== new URL(p.site).hostname) return;
+    waiting.push(o);
+    if (waiting.length >= 20) void flush();
+    else flushTimer ||= setTimeout(flush, 5e3);
+  }
+  async function flush() {
+    clearTimeout(flushTimer);
+    flushTimer = 0;
+    const t = await token();
+    if (!t) {
+      waiting.length = 0;
+      return;
+    }
+    const batch = waiting.splice(0, 50);
+    if (!batch.length) return;
+    try {
+      const r = await fetch(`${checkServer((await readSettings()).server)}/v1/model/observations`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${t}` },
+        body: JSON.stringify({ observations: batch })
+      });
+      if (r.status === 401) await chrome.storage.local.remove("token");
+    } catch {
+    }
+    if (waiting.length) flushTimer = setTimeout(flush, 5e3);
+  }
+  async function connect(code) {
+    const r = await fetch(`${checkServer((await readSettings()).server)}/v1/ext/connect`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: code.trim(), label: "Browser extension" })
+    });
+    if (!r.ok) throw new Error(r.status === 403 ? "That code has expired or was already used. Get a new one in the portal." : "The server refused. Is the address right?");
+    await chrome.storage.local.set({ token: (await r.json()).token });
+  }
   chrome.runtime.onConnect.addListener((port) => {
     if (port.sender?.id !== chrome.runtime.id) return port.disconnect();
     if (port.name === "mic") return onMicPage(port);
@@ -118,10 +160,10 @@
   });
   async function onPage(port) {
     const site = siteOf(port.sender.origin || port.sender.url);
-    const waiting = [];
+    const waiting2 = [];
     let page;
     port.onMessage.addListener((m) => {
-      page ? onMessage(page, m) : waiting.push(m);
+      page ? onMessage(page, m) : waiting2.push(m);
     });
     let gone = false;
     port.onDisconnect.addListener(() => {
@@ -135,15 +177,16 @@
       }
       return;
     }
-    const { speak, always, wake, followUp } = await readSettings();
+    const { speak, always, wake, followUp, learn } = await readSettings();
+    const learning = learn && !!await token();
     const tabKey = `kept|${port.sender.tab.id}|${site}`, siteKey = `kept|${site}`;
     const tab = (await chrome.storage.session.get(tabKey))[tabKey] || {};
     const lasting = (await chrome.storage.local.get(siteKey))[siteKey] || {};
     if (gone) return;
     page = { port, tab: port.sender.tab.id, site, state: "connecting" };
     pages.add(page);
-    port.postMessage({ t: "setup", speak, always, wake, followUp, tab, lasting });
-    waiting.forEach((m) => onMessage(page, m));
+    port.postMessage({ t: "setup", speak, always, wake, followUp, tab, lasting, learn: learning });
+    waiting2.forEach((m) => onMessage(page, m));
   }
   function drop(p) {
     pages.delete(p);
@@ -168,6 +211,8 @@
       case "state":
         p.state = String(m.d);
         return;
+      case "learn":
+        return void learned(p, m.d);
       case "keep":
         return inTurn(async () => {
           if (!(await sites()).includes(p.site)) return;
@@ -268,6 +313,15 @@
         case "show":
           page?.port.postMessage({ t: "show" });
           return { ok: !!page };
+        case "connect":
+          await connect(String(m.code));
+          return {};
+        case "signout":
+          await chrome.storage.local.remove("token");
+          waiting.length = 0;
+          return {};
+        case "learning":
+          return { signedIn: !!await token() };
         case "restart":
           for (const p of [...pages]) {
             p.port.postMessage({ t: "restart" });

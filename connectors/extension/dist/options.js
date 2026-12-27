@@ -7,7 +7,8 @@
     speak: true,
     always: false,
     wake: "Hey AirHail",
-    followUp: false
+    followUp: false,
+    learn: false
   };
   async function readSettings() {
     return { ...DEFAULTS, ...(await chrome.storage.local.get("settings")).settings };
@@ -66,7 +67,8 @@
         speak: $("speak").checked,
         always: $("always").checked,
         wake: checkWake($("wake").value).join(", "),
-        followUp: $("follow").checked
+        followUp: $("follow").checked,
+        learn: $("learn").checked
       };
       if (s.always) {
         try {
@@ -114,8 +116,28 @@
     $("always").checked = s.always;
     $("wake").value = s.wake;
     $("follow").checked = s.followUp;
-    for (const id of ["server", "key", "speak", "always", "wake", "follow", "save"]) $(id).disabled = false;
+    $("learn").checked = s.learn;
+    for (const id of ["server", "key", "speak", "always", "wake", "follow", "learn", "save"]) $(id).disabled = false;
   });
+  async function signedIn() {
+    const { signedIn: signedIn2 } = await send({ t: "learning" });
+    $("signout").hidden = !signedIn2;
+    $("connect").hidden = signedIn2;
+    $("code").hidden = signedIn2;
+    tell("learnstate", signedIn2 ? "This browser is signed in." : "Not signed in: nothing is learned until it is.", signedIn2);
+  }
+  $("connect").onclick = async () => {
+    const r = await send({ t: "connect", code: $("code").value });
+    $("code").value = "";
+    tell("connected", r?.error ? r.error.replace(/^Error: /, "") : "Signed in.", !r?.error);
+    signedIn();
+  };
+  $("signout").onclick = async () => {
+    await send({ t: "signout" });
+    tell("connected", "Signed out.", true);
+    signedIn();
+  };
   list();
+  signedIn();
   if (location.hash === "#microphone") $("allow").focus();
 })();

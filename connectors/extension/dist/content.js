@@ -2548,6 +2548,101 @@ registerProcessor("pg-capture", PgCapture);
     return null;
   }
 
+  // src/capture.ts
+  var ROLES = { BUTTON: "button", A: "link", SELECT: "combobox", TEXTAREA: "textbox" };
+  var KIND = {
+    select: "choice",
+    choice: "choice",
+    radio: "radio",
+    checkbox: "checkbox",
+    switch: "checkbox",
+    search: "search",
+    text: "text",
+    textarea: "textarea",
+    number: "number",
+    date: "date",
+    email: "email",
+    tel: "tel"
+  };
+  function roleOf(el) {
+    const explicit = el.getAttribute("role");
+    if (explicit) return explicit;
+    if (el.tagName === "INPUT") {
+      const t = el.type;
+      return t === "checkbox" ? "checkbox" : t === "radio" ? "radio" : t === "search" ? "searchbox" : t === "number" ? "spinbutton" : "textbox";
+    }
+    return ROLES[el.tagName] || "";
+  }
+  function locators(el, label) {
+    const out = [];
+    const role = roleOf(el);
+    if (role) out.push({ by: "role", role, name: label });
+    if (label) out.push({ by: "label", value: label });
+    for (const attr of ["data-testid", "data-test", "name", "aria-label", "placeholder", "id"]) {
+      const v = el.getAttribute(attr);
+      if (v) out.push({ by: "attr", attr, value: clean(v, 80) });
+    }
+    return out;
+  }
+  function plainUrl() {
+    const q = [...new URLSearchParams(location.search).keys()].map((k) => `${encodeURIComponent(k)}=`).join("&");
+    return location.pathname + (q ? "?" + q : "") + (/^#!?\//.test(location.hash) ? location.hash.split("?")[0] : "");
+  }
+  function observe() {
+    if (!document.body) return void 0;
+    const ctx = readContext();
+    if (ctx.dialog) return void 0;
+    const elements2 = [];
+    for (const f of ctx.fields || []) {
+      const el = byRef(f.ref);
+      if (!el || f.at || f.row || !f.label || isSecret(el, f.label)) continue;
+      elements2.push({
+        kind: "field",
+        label: f.label,
+        type: KIND[f.type] || "other",
+        options: f.options,
+        role: roleOf(el),
+        required: el.hasAttribute("required") || el.getAttribute("aria-required") === "true",
+        locators: locators(el, f.label)
+      });
+    }
+    for (const b of ctx.buttons || []) {
+      const el = byRef(b.ref);
+      if (!el || b.at || b.row || !b.label) continue;
+      elements2.push({ kind: "button", label: b.label, role: roleOf(el), locators: locators(el, b.label) });
+    }
+    const here = pathKey(location.href);
+    const menu = discoverScreens().find((s) => {
+      try {
+        return pathKey(new URL(s.href, location.href).href) === here;
+      } catch {
+        return false;
+      }
+    });
+    const title = menu?.title || clean(ctx.title || document.title, 80);
+    const tables = (ctx.tables || []).map((t) => ({ columns: t.columns }));
+    return {
+      v: 1,
+      host: location.hostname,
+      url: plainUrl(),
+      title,
+      kind: tables.length ? "list" : (ctx.fields || []).length > 3 ? "form" : "other",
+      nav_path: menu ? [menu.group, menu.title].filter(Boolean) : title ? [title] : [],
+      elements: elements2,
+      tables
+    };
+  }
+  function fingerprint(o) {
+    const parts = [
+      o.url.split("?")[0],
+      ...o.elements.map((e) => `${e.kind}|${e.label}|${e.type || ""}`).sort(),
+      ...o.tables.flatMap((t) => t.columns)
+    ];
+    let h = 5381;
+    for (const c of parts.join("\n")) h = (h << 5) + h + c.charCodeAt(0) | 0;
+    return String(h >>> 0);
+  }
+
   // src/shared.ts
   function toBase64(data) {
     let s = "";
@@ -2653,6 +2748,7 @@ registerProcessor("pg-capture", PgCapture);
       over = true;
       clearInterval(ping);
       watch.disconnect();
+      stopLearning();
       document.removeEventListener("visibilitychange", onHide);
       pg?.destroy();
       pg = void 0;
@@ -2722,6 +2818,7 @@ registerProcessor("pg-capture", PgCapture);
             watch.observe(document.body, { childList: true });
           }, 0);
           pg.on("state", (s) => post({ t: "state", d: s }));
+          if (m.learn) startLearning();
           return;
         case "opened":
           return line?.opened();
@@ -2735,12 +2832,44 @@ registerProcessor("pg-capture", PgCapture);
           return mic?.heard(fromBase64(m.d));
         case "show":
           return pg?.open();
+        case "learn":
+          return m.on ? startLearning() : stopLearning();
         case "off":
           return stop();
         case "restart":
           stop();
           return void setTimeout(run, 100);
       }
+    }
+    let learning, later = 0;
+    const sent = /* @__PURE__ */ new Set();
+    function look() {
+      if (over || document.hidden || theirs()) return;
+      const o = observe();
+      if (!o || !o.elements.length) return;
+      const f = fingerprint(o);
+      if (sent.has(f)) return;
+      sent.add(f);
+      post({ t: "learn", d: o });
+    }
+    const soon = () => {
+      clearTimeout(later);
+      later = window.setTimeout(look, 1500);
+    };
+    function startLearning() {
+      if (learning) return;
+      learning = new MutationObserver(soon);
+      learning.observe(document.body, { childList: true, subtree: true });
+      window.addEventListener("popstate", soon);
+      window.addEventListener("hashchange", soon);
+      soon();
+    }
+    function stopLearning() {
+      learning?.disconnect();
+      learning = void 0;
+      clearTimeout(later);
+      window.removeEventListener("popstate", soon);
+      window.removeEventListener("hashchange", soon);
     }
     const onHide = () => {
       if (document.hidden && pg?.state === "listening") pg.cancel();

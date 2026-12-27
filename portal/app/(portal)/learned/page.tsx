@@ -1,0 +1,92 @@
+"use client";
+import { useCallback, useEffect, useState } from "react";
+import { Badge, Card, Confirmed } from "@/components/ui";
+import { api } from "@/lib/api";
+import { when } from "@/lib/format";
+
+interface Learned { product: string; name: string; hosts: string[]; private: boolean; screens: number; elements: number; last_seen: number | null; changed: number }
+interface Browser { id: number; label: string; created: number; last_used: number }
+
+export default function LearnedApps() {
+  const [apps, setApps] = useState<Learned[] | null>(null);
+  const [browsers, setBrowsers] = useState<Browser[]>([]);
+  const [sharing, setSharing] = useState(true);
+  const [code, setCode] = useState("");
+  const [note, setNote] = useState("");
+  const [forget, setForget] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    const [l, b] = await Promise.all([api<{ apps: Learned[]; sharing: boolean }>("GET", "/learned"), api<{ browsers: Browser[] }>("GET", "/extension")]);
+    setApps(l.apps); setSharing(l.sharing); setBrowsers(b.browsers);
+  }, []);
+  useEffect(() => { load().catch(() => setApps([])); }, [load]);
+
+  async function getCode() {
+    setNote("");
+    try { setCode((await api<{ code: string }>("POST", "/extension/code")).code); }
+    catch (e) { setNote(e instanceof Error ? e.message : "That didn't work."); }
+  }
+  async function share(on: boolean) {
+    setSharing(on);
+    await api("POST", "/learned/sharing", { share: on }).catch(() => setSharing(!on));
+  }
+
+  return (
+    <>
+      <header>
+        <h1>Learned apps</h1>
+        <p className="soft">Use voice on any website with the AirHail browser extension. AirHail learns how a site is laid out (its menus, fields and buttons), never what is in it, and remembers it for you.</p>
+      </header>
+
+      <Card title="1. Sign the extension in">
+        <div className="stack">
+          <p>Install the AirHail extension, open its settings, and paste this code under <b>Learning your apps</b>. The code works once, for 5 minutes. The extension never sees your password.</p>
+          <div className="row">
+            <button type="button" className="primary" onClick={getCode}>Get a code</button>
+            {code && <code aria-label="Your code" style={{ fontSize: 18, padding: "6px 10px" }}>{code}</code>}
+          </div>
+          <p className="error" role="alert">{note}</p>
+          {browsers.length > 0 && (
+            <ul className="facts">
+              {browsers.map((b) => (
+                <li key={b.id}>{b.label || "Browser"} · signed in {when(b.created)}{b.last_used ? `, last used ${when(b.last_used)}` : ""}{" "}
+                  <button type="button" onClick={async () => { await api("DELETE", `/extension/${b.id}`); load(); }}>Sign out</button></li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </Card>
+
+      <Card title="2. What AirHail has learned" aside={apps ? <Badge>{apps.length} {apps.length === 1 ? "app" : "apps"}</Badge> : undefined}>
+        {apps === null ? <p className="soft">Loading…</p> : apps.length === 0 ? (
+          <p className="soft">Nothing yet. Switch learning on in the extension, then use a site you switched on. Its screens appear here within a minute.</p>
+        ) : (
+          <ul className="facts">
+            {apps.map((a) => (
+              <li key={a.product}>
+                <b>{a.name}</b> · {a.screens} {a.screens === 1 ? "screen" : "screens"}, {a.elements} fields and buttons
+                {a.changed > 0 && ` · ${a.changed} changed since first seen`}
+                {a.last_seen && ` · last learned ${when(a.last_seen)}`}{" "}
+                {forget === a.product ? (
+                  <Confirmed label="Delete what was learned" success="Deleted." onSubmit={async (password) => {
+                    await api("POST", "/learned/forget", { password, product: a.product });
+                    setForget(null); await load();
+                  }}><p className="small">This deletes everything learned about {a.name}. Type your password to confirm.</p></Confirmed>
+                ) : <button type="button" onClick={() => setForget(a.product)}>Delete…</button>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+
+      <Card title="3. Sharing">
+        <div className="stack">
+          <label className="check">
+            <input type="checkbox" checked={sharing} onChange={(e) => share(e.target.checked)} /> Help other AirHail customers by sharing how popular apps are laid out
+          </label>
+          <p className="small">Only the layout of a product, and only what at least three customers agree on, is ever shared. Your values, names, customers, rows and anything you type are never kept or shared. Sites AirHail doesn't know yet stay private to you. Turn this off and nothing from you counts toward sharing.</p>
+        </div>
+      </Card>
+    </>
+  );
+}

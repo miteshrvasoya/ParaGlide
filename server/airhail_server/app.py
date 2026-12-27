@@ -14,9 +14,12 @@ from fastapi.staticfiles import StaticFiles
 from airhail_core.planner import Planner
 
 from .admin import add_dashboard
+from fastapi.middleware.cors import CORSMiddleware
+
 from .portal import add_portal
 from .config import ROOT, Settings
 from .keystore import KeyStore
+from .modelstore import ModelStore
 from .limits import Limits
 from .memory import MemoryStore
 from .metrics import Stats
@@ -149,7 +152,10 @@ def create_app(settings: Settings | None = None, llm=..., transcriber=..., log=p
                                              settings.stats_text, log)
     store = app.state.store = KeyStore(settings, settings.keys_file)
     add_dashboard(app, settings, stats, store)
-    add_portal(app, settings, stats, store)
+    model = app.state.model = ModelStore(settings.model_file)
+    add_portal(app, settings, stats, store, model)
+    app.add_middleware(CORSMiddleware, allow_origin_regex=r"chrome-extension://[a-p]{32}", allow_methods=["GET", "POST"],
+                       allow_headers=["Authorization", "Content-Type", "If-None-Match"], expose_headers=["ETag"])
     if settings.demo and transcriber is not None and settings.host in ("127.0.0.1", "localhost", "::1"):
         from .voice_check import add_voice_check
         add_voice_check(app, settings, transcriber)

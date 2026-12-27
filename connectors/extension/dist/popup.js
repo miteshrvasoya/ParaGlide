@@ -7,7 +7,8 @@
     speak: true,
     always: false,
     wake: "Hey AirHail",
-    followUp: false
+    followUp: false,
+    learn: false
   };
   async function readSettings() {
     return { ...DEFAULTS, ...(await chrome.storage.local.get("settings")).settings };

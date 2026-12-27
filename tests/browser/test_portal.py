@@ -19,8 +19,8 @@ BUILT = Path(__file__).resolve().parents[2] / "portal" / "out" / "index.html"
 pytestmark = pytest.mark.skipif(not BUILT.is_file(), reason="build the portal first: cd portal; npm ci; npm run build")
 
 
-@pytest.fixture(scope="module")
-def portal(tmp_path_factory):
+def start(tmp_path_factory):
+    """A voice server with one app, on a free port."""
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
@@ -34,6 +34,12 @@ def portal(tmp_path_factory):
     threading.Thread(target=server.run, daemon=True).start()
     while not server.started:
         time.sleep(0.05)
+    return server, {"url": f"http://127.0.0.1:{port}", "app": web, "made": made}
+
+
+@pytest.fixture(scope="module")
+def portal(tmp_path_factory):
+    server, info = start(tmp_path_factory)
     with sync_api.sync_playwright() as p:
         browser = None
         for channel in ("msedge", "chrome"):
@@ -44,8 +50,16 @@ def portal(tmp_path_factory):
                 continue
         if browser is None:
             pytest.skip("no Edge or Chrome here")
-        yield {"browser": browser, "url": f"http://127.0.0.1:{port}", "app": web, "made": made}
+        yield {"browser": browser, **info}
         browser.close()
+    server.should_exit = True
+
+
+@pytest.fixture
+def own_portal(portal, tmp_path_factory):
+    """A server of its own, in the same browser: the sign-in limit is per address, and the other tests have used theirs."""
+    server, info = start(tmp_path_factory)
+    yield {"browser": portal["browser"], **info}
     server.should_exit = True
 
 
@@ -279,3 +293,39 @@ def test_a_company_signs_up_and_starts_using_airhail(portal):
     page.get_by_role("button", name="Create account").click()
     expect(page.get_by_role("alert").filter(has_text="already exists")).to_be_visible()
     assert not errors, errors
+
+
+def test_the_learned_apps_page_signs_in_the_extension_and_deletes_what_was_learned(own_portal):
+    portal = own_portal
+    url, web = portal["url"], portal["app"]
+    page = portal["browser"].new_context().new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.set_default_timeout(8000)
+    sign_in(page, url, portal["made"]["key"], portal["made"]["password"])
+    expect(page).to_have_url(url + "/portal/")
+    go(page, "Learned apps")
+    expect(page.get_by_role("heading", name="Learned apps")).to_be_visible()
+    expect(page.get_by_text("Nothing yet.")).to_be_visible()
+
+    page.get_by_role("button", name="Get a code").click()
+    code = page.locator("code[aria-label='Your code']").inner_text()
+    assert len(code) >= 6
+    token = web.state.model.make_token("app:" + portal["made"]["key"])              # what the extension does with the code
+    assert token and code
+    obs = {"v": 1, "host": "app.example.com", "url": "/orders", "title": "Orders", "nav_path": ["Orders"],
+           "elements": [{"kind": "field", "label": "Status", "type": "choice", "options": ["Open", "Closed"], "locators": []}],
+           "tables": []}
+    product = web.state.model.product_for("app:" + portal["made"]["key"], obs["host"])
+    web.state.model.ingest("app:" + portal["made"]["key"], {**obs, "product": product})
+    page.reload()
+    expect(page.get_by_text("1 screen, 1 fields and buttons")).to_be_visible()
+    page.get_by_role("button", name="Delete…").click()
+    page.get_by_label("Your portal password, to confirm").fill("wrong password!")
+    page.get_by_role("button", name="Delete what was learned").click()
+    expect(page.get_by_role("alert").filter(has_text="isn't right")).to_be_visible()
+    page.get_by_label("Your portal password, to confirm").fill(portal["made"]["password"])
+    page.get_by_role("button", name="Delete what was learned").click()
+    expect(page.get_by_text("Nothing yet.")).to_be_visible()
+    assert web.state.model.summary("app:" + portal["made"]["key"]) == []
+    assert not errors

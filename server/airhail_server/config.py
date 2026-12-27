@@ -62,6 +62,7 @@ class Settings:
     signup: bool = True                 # companies may make their own account in the customer portal
     free_limit: int = 500               # commands a month for an account made that way (0 = no limit)
     monthly_limits: dict[str, int] = field(default_factory=dict)
+    model_file: str = ":memory:"        # what AirHail learned about apps; from_env() sets a real file
     keys_file: str = ":memory:"         # apps made in the dashboard; from_env() sets a real file
     stats_days: float = 90              # how long its numbers are kept; 0 = keep none
     stats_file: str = ":memory:"        # from_env() sets a real file
@@ -89,6 +90,7 @@ class Settings:
         s.signup = os.environ.get("AIRHAIL_SIGNUP", "1") != "0"
         s.free_limit = int(os.environ.get("AIRHAIL_FREE_LIMIT") or s.free_limit)
         s.keys_file = os.environ.get("AIRHAIL_KEYS_FILE") or str(ROOT / "data" / "keys.db")
+        s.model_file = os.environ.get("AIRHAIL_MODEL_FILE") or str(ROOT / "data" / "model.db")
         s.stats_days = float(os.environ.get("AIRHAIL_STATS_DAYS") or s.stats_days)
         s.stats_file = os.environ.get("AIRHAIL_STATS_FILE") or str(ROOT / "data" / "stats.db")
         s.max_message_kb = int(os.environ.get("AIRHAIL_MAX_MESSAGE_KB") or s.max_message_kb)

@@ -3,7 +3,7 @@
  * It holds the connection to the voice server for each tab, passes on the microphone, and
  * keeps what is remembered. The script in the page only sees messages.
  */
-import { fromBase64, pattern, readSettings, siteOf, socketUrl } from "./shared";
+import { checkServer, fromBase64, pattern, readSettings, siteOf, socketUrl } from "./shared";
 declare const chrome: any;
 
 interface Page { port: any; tab: number; site: string; ws?: WebSocket; state: string }
@@ -70,6 +70,45 @@ chrome.permissions.onAdded.addListener(async () => {
   if (wanted) { await chrome.storage.session.remove("wanted"); await enable(wanted).catch(() => {}); }
 });
 
+// -- learning the app -----------------------------------------------------------
+// Only the structure of a screen goes to the voice server, and only for sites that are on, while the
+// person has switched learning on and signed this browser in (a code from the portal, never the password).
+const waiting: any[] = [];
+let flushTimer: any;
+
+async function token(): Promise<string | undefined> {
+  return (await chrome.storage.local.get("token")).token;
+}
+
+async function learned(p: Page, o: any): Promise<void> {
+  if (!(await readSettings()).learn || !(await sites()).includes(p.site) || !o || o.host !== new URL(p.site).hostname) return;
+  waiting.push(o);
+  if (waiting.length >= 20) void flush();
+  else flushTimer ||= setTimeout(flush, 5000);
+}
+
+async function flush(): Promise<void> {
+  clearTimeout(flushTimer);
+  flushTimer = 0;
+  const t = await token();
+  if (!t) { waiting.length = 0; return; }
+  const batch = waiting.splice(0, 50);
+  if (!batch.length) return;
+  try {
+    const r = await fetch(`${checkServer((await readSettings()).server)}/v1/model/observations`, { method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${t}` }, body: JSON.stringify({ observations: batch }) });
+    if (r.status === 401) await chrome.storage.local.remove("token");           // signed out in the portal
+  } catch { /* the server is away: the next screen tries again */ }
+  if (waiting.length) flushTimer = setTimeout(flush, 5000);
+}
+
+async function connect(code: string): Promise<void> {
+  const r = await fetch(`${checkServer((await readSettings()).server)}/v1/ext/connect`, { method: "POST",
+    headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: code.trim(), label: "Browser extension" }) });
+  if (!r.ok) throw new Error(r.status === 403 ? "That code has expired or was already used. Get a new one in the portal." : "The server refused. Is the address right?");
+  await chrome.storage.local.set({ token: (await r.json()).token });
+}
+
 // -- pages ----------------------------------------------------------------------
 chrome.runtime.onConnect.addListener((port: any) => {
   if (port.sender?.id !== chrome.runtime.id) return port.disconnect();
@@ -88,14 +127,15 @@ async function onPage(port: any): Promise<void> {
     if (!gone) { port.postMessage({ t: "off" }); port.disconnect(); }
     return;
   }
-  const { speak, always, wake, followUp } = await readSettings();
+  const { speak, always, wake, followUp, learn } = await readSettings();
+  const learning = learn && !!(await token());
   const tabKey = `kept|${port.sender.tab.id}|${site}`, siteKey = `kept|${site}`;
   const tab = (await chrome.storage.session.get(tabKey))[tabKey] || {};
   const lasting = (await chrome.storage.local.get(siteKey))[siteKey] || {};
   if (gone) return;
   page = { port, tab: port.sender.tab.id, site, state: "connecting" };
   pages.add(page);
-  port.postMessage({ t: "setup", speak, always, wake, followUp, tab, lasting });
+  port.postMessage({ t: "setup", speak, always, wake, followUp, tab, lasting, learn: learning });
   waiting.forEach((m) => onMessage(page!, m));
 }
 
@@ -113,6 +153,7 @@ async function onMessage(p: Page, m: any): Promise<void> {
     case "close": p.ws?.close(); return;
     case "mic": return m.on ? startMic(p) : speaker === p ? stopMic() : undefined;
     case "state": p.state = String(m.d); return;
+    case "learn": return void learned(p, m.d);
     case "keep": return inTurn(async () => {
       if (!(await sites()).includes(p.site)) return;
       const store = m.lasting ? chrome.storage.local : chrome.storage.session;
@@ -196,6 +237,9 @@ chrome.runtime.onMessage.addListener((m: any, sender: any, reply: (r: any) => vo
       case "enable": await chrome.storage.session.remove("wanted"); await enable(String(m.site)); return {};
       case "disable": await disable(String(m.site)); return {};
       case "show": page?.port.postMessage({ t: "show" }); return { ok: !!page };
+      case "connect": await connect(String(m.code)); return {};
+      case "signout": await chrome.storage.local.remove("token"); waiting.length = 0; return {};
+      case "learning": return { signedIn: !!(await token()) };
       case "restart":                                 // the settings changed
         for (const p of [...pages]) { p.port.postMessage({ t: "restart" }); drop(p); }
         return {};

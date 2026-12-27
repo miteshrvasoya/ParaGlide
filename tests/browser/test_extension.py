@@ -158,8 +158,9 @@ def world(tmp_path_factory):
     (copy / "manifest.json").write_text(json.dumps(manifest))
 
     model, hearing = Script(), Hearing()
-    voice, voice_url = serve(create_app(Settings(stt=False, commands_per_minute=1000), llm=model,
-                                         transcriber=hearing, log=lambda m: None))
+    voice_app = create_app(Settings(stt=False, commands_per_minute=1000), llm=model,
+                           transcriber=hearing, log=lambda m: None)
+    voice, voice_url = serve(voice_app)
     plain = load(ROOT / "examples/classic-app/app.py").create_app(sdk=False)
 
     @plain.middleware("http")
@@ -192,7 +193,7 @@ def world(tmp_path_factory):
         home.click("#save")
         wait(home, "document.querySelector('#saved').textContent.includes('ready')")
         w = World(context, ident, model, voice_url, classic_url, react_url, home)
-        w.hearing, w.copy, w.play, w.tmp = hearing, copy, p, tmp
+        w.hearing, w.copy, w.play, w.tmp, w.app = hearing, copy, p, tmp, voice_app
         yield w
         context.close()
     for s in (voice, classic, react):
@@ -455,3 +456,34 @@ def test_did_you_say_no_then_yes(world):
     talk()
     world.press(page, "Yes, do it")
     page.wait_for_url("**/customers")
+
+
+def test_learning_an_app_sends_structure_and_never_values(world):
+    import requests
+    me = requests.Session()
+    me.get = lambda path, **kw: requests.Session.get(me, world.server + path, **kw)
+    me.post = lambda path, **kw: requests.Session.post(me, world.server + path, **kw)
+    made = me.post("/portal/api/sign-up", json={"owner": "Priya Shah", "email": "learn@acme.example", "name": "Acme Learn",
+                                                 "password": "a good long password", "origins": ["https://app.acme.example"],
+                                                 "signed": True})
+    assert made.status_code == 200, made.text
+    code = me.post("/portal/api/extension/code").json()["code"]
+    assert world.ask(t="connect", code=code) == {}
+    assert world.ask(t="learning") == {"signedIn": True}
+    world.home.evaluate("""async () => { const s = (await chrome.storage.local.get('settings')).settings || {};
+        await chrome.storage.local.set({settings: {...s, learn: true}}); }""")
+    world.ask(t="restart")
+    page = world.on(world.classic, "/bookings")
+    page.fill("input[name=customer]", "Asha Verma")            # typed into the page: must never leave it
+    page.keyboard.press("Tab")
+    end = time.time() + 15
+    apps = []
+    while time.time() < end and not apps:
+        apps = me.get("/portal/api/learned").json()["apps"]
+        time.sleep(0.3)
+    assert apps and apps[0]["screens"] >= 1 and apps[0]["private"]
+    dump = "\n".join(world.app.state.model.db.iterdump())
+    assert "Asha" not in dump and "Verma" not in dump
+    assert "Customer" in dump or "customer" in dump             # the field's name is structure, and was kept
+    world.ask(t="signout")
+    assert world.ask(t="learning") == {"signedIn": False}

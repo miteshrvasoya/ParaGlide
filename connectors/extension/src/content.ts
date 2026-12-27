@@ -5,6 +5,7 @@
 import { AirHailClient } from "../../../sdk/web/src/client";
 import { WIDGET_ATTR } from "../../../sdk/web/src/dom";
 import type { Host, Microphone } from "../../../sdk/web/src/types";
+import { fingerprint, observe } from "./capture";
 import { fromBase64, toBase64 } from "./shared";
 declare const chrome: any;
 
@@ -94,6 +95,7 @@ function start(): void {
     over = true;
     clearInterval(ping);
     watch.disconnect();
+    stopLearning();
     document.removeEventListener("visibilitychange", onHide);
     pg?.destroy();
     pg = undefined;
@@ -152,6 +154,7 @@ function start(): void {
           watch.observe(document.body, { childList: true });
         }, 0);
         pg.on("state", (s: any) => post({ t: "state", d: s }));
+        if (m.learn) startLearning();
         return;
       case "opened": return line?.opened();
       case "text": return line?.onmessage?.({ data: m.d });
@@ -159,9 +162,39 @@ function start(): void {
       case "mic": return mic?.answered(m.ok, m.why || "The microphone isn't available");
       case "sound": return mic?.heard(fromBase64(m.d));
       case "show": return pg?.open();
+      case "learn": return m.on ? startLearning() : stopLearning();
       case "off": return stop();
       case "restart": stop(); return void setTimeout(run, 100);
     }
+  }
+
+  // Learning the app: when a screen settles and is new, its structure goes to the background to be sent.
+  let learning: MutationObserver | undefined, later = 0;
+  const sent = new Set<string>();
+  function look(): void {
+    if (over || document.hidden || theirs()) return;
+    const o = observe();
+    if (!o || !o.elements.length) return;
+    const f = fingerprint(o);
+    if (sent.has(f)) return;
+    sent.add(f);
+    post({ t: "learn", d: o });
+  }
+  const soon = () => { clearTimeout(later); later = window.setTimeout(look, 1500); };
+  function startLearning(): void {
+    if (learning) return;
+    learning = new MutationObserver(soon);
+    learning.observe(document.body, { childList: true, subtree: true });
+    window.addEventListener("popstate", soon);
+    window.addEventListener("hashchange", soon);
+    soon();
+  }
+  function stopLearning(): void {
+    learning?.disconnect();
+    learning = undefined;
+    clearTimeout(later);
+    window.removeEventListener("popstate", soon);
+    window.removeEventListener("hashchange", soon);
   }
 
   // A tab the person left may wait for the wake word, if they chose that, but nothing else.

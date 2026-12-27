@@ -1,9 +1,9 @@
 /** Shared by the extension's parts. */
 declare const chrome: any;
 
-export interface Settings { server: string; key: string; speak: boolean; always: boolean; wake: string; followUp: boolean }
+export interface Settings { server: string; key: string; speak: boolean; always: boolean; wake: string; followUp: boolean; learn: boolean }
 export const DEFAULTS: Settings = { server: "http://127.0.0.1:8780", key: "pk_local_dev", speak: true,
-  always: false, wake: "Hey AirHail", followUp: false };
+  always: false, wake: "Hey AirHail", followUp: false, learn: false };
 
 export async function readSettings(): Promise<Settings> {
   return { ...DEFAULTS, ...(await chrome.storage.local.get("settings")).settings };
