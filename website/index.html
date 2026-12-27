@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AirHail voice control</title>
+<meta name="description" content="Add voice and typed commands to any web app. One sentence opens the right screen with the right filters. Open source and self-hosted.">
+<link rel="icon" href="assets/icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700&family=JetBrains+Mono:wght@400;600&family=Unbounded:wght@400..700&display=swap">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body class="home">
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <a class="logo" href="index.html"><svg viewBox="0 0 40 28" aria-hidden="true"><path d="M2 15C8 2 32 2 38 15c-5-4-8-4-12-2-4-2-8-2-12 0-4-2-7-2-12 2Z"/><path class="l" d="M4 15 20 27 36 15M14 13l6 14 6-14"/></svg>AirHail</a>
+  <nav aria-label="Main"><a href="#demo">Demo</a><a href="#how">How it works</a><a href="#add">Add it</a><a href="docs/index.html">Docs</a></nav>
+</header>
+
+<main id="main">
+<section class="hero" id="hero" aria-label="Introduction">
+  <div class="sun" aria-hidden="true"></div>
+  <svg class="ridges" viewBox="0 0 1440 420" preserveAspectRatio="none" aria-hidden="true">
+    <path fill="#3b8f90" d="M0 190 150 120l120 60 170-120 150 110 140-70 190 100 160-130 180 120 180-70v350H0Z"/>
+    <path fill="#1c6a70" d="M0 260 190 170l140 80 210-110 190 120 170-70 200 90 170-100 170 90v200H0Z"/>
+    <path fill="#0b3d45" d="M0 300c180-70 330 10 520-20s300-80 480-20 280-10 440-30v190H0Z"/>
+    <path fill="#062a30" d="M0 352c220-50 420 24 700-6s480-40 740 0v80H0Z"/>
+  </svg>
+  <svg class="wing" id="wing" aria-hidden="true"></svg>
+  <p class="payload" id="payload" aria-live="off"></p>
+  <div class="landing">
+    <div>
+      <h1>Voice control for the app you already have</h1>
+      <p class="lead">People say what they need, and AirHail opens the right screen with the filters already set. It works with any web app, and your app stays in charge.</p>
+    </div>
+    <div class="acts">
+      <a class="btn" href="#demo">Try the demo</a>
+      <a class="btn ghost" href="docs/index.html">Read the docs</a>
+      <div class="tiny"><button type="button" id="lift">Move the wing with your voice</button><button type="button" id="still">Pause motion</button></div>
+      <p class="note" id="liftnote" role="status"></p>
+    </div>
+  </div>
+</section>
+
+<section class="band demo" id="demo">
+  <div class="wide">
+    <div class="split"><h2>Take a flying lesson</h2>
+    <p>Seven short lessons in a small accounting app. Type, speak, or let the tour do it. A panel shows what each word turned into.</p></div>
+    <div class="lessons"><ol id="lessons"></ol></div>
+    <div class="coach" aria-live="polite"><p id="coach"></p>
+      <div><button type="button" class="btn small" id="doit">Do it for me</button><button type="button" class="btn small ghost" id="tour">Play the whole tour</button></div></div>
+    <div class="cockpit">
+      <div class="app" id="app">
+        <div class="appbar"><b>Acme Books</b><span>sample data</span><span id="ear" class="ear"></span></div>
+        <div class="appbody"><nav id="menu" aria-label="Sample app menu"></nav><div id="screen" tabindex="-1"></div></div>
+        <div id="ask" class="ask" role="alertdialog" aria-labelledby="askq" hidden><p id="askq"></p><button type="button" class="btn small" id="yes">Yes, do it</button><button type="button" class="btn small quiet" id="no">No</button></div>
+        <div id="job" class="job" role="status" hidden></div>
+        <form id="form" class="say" autocomplete="off">
+          <label class="sr" for="cmd">Command</label>
+          <input id="cmd" type="text" placeholder="Tell the app what you need" enterkeyhint="go">
+          <button type="button" id="talk" class="mic" aria-label="Speak" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-5a3.5 3.5 0 0 0-7 0v5A3.5 3.5 0 0 0 12 15Z"/><path class="l" d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5"/></svg></button>
+          <button class="btn small">Go</button>
+        </form>
+      </div>
+      <aside class="log" aria-label="What happened"><h3>What AirHail understood</h3><p id="words" class="words"></p><dl id="facts"></dl><pre id="call" tabindex="0"></pre><p id="answer" class="answer" role="status"></p></aside>
+    </div>
+    <p class="fine">This demo runs in your browser with a small imitation of AirHail and invented data, so it knows fewer sentences than the real thing. <span id="micnote" hidden>The mic button uses your browser's speech recognition, which may send the sound to the browser's maker.</span> <a href="docs/index.html#run-it">Run the real one</a>.</p>
+  </div>
+</section>
+
+<section class="band how" id="how">
+  <div class="wide">
+    <div class="split"><h2>Follow one command from voice to landing</h2>
+    <p>Most commands fly straight. Harder ones circle in the language model first, then come in to land the same way. Drag the slider to fly it yourself.</p></div>
+    <div class="pick" id="pick" role="group" aria-label="Choose a command"></div>
+    <div class="scroller"><svg id="flight" viewBox="0 0 1200 380" role="img" aria-label="The path of a command: microphone, speech to text, instant matcher, sometimes the language model, check, your app"></svg></div>
+    <div class="fly"><button type="button" class="btn small" id="fly">Fly</button><label class="sr" for="pos">Position along the path</label><input id="pos" type="range" min="0" max="1000" value="0"></div>
+    <div class="stage" aria-live="polite"><h3 id="stname"></h3><p id="sttext"></p><p class="time" id="sttime"></p></div>
+  </div>
+</section>
+
+<section class="band add" id="add">
+  <div class="wide">
+    <div class="split"><h2>Three ways to add it</h2>
+    <p>Links in your menus are found automatically. Describe the screens people use most, and those become instant.</p></div>
+    <div class="tabs" role="tablist" aria-label="Ways to add AirHail">
+      <button role="tab" id="t1" aria-controls="p1" aria-selected="true">In your code</button><button role="tab" id="t2" aria-controls="p2" aria-selected="false" tabindex="-1">From a file</button><button role="tab" id="t3" aria-controls="p3" aria-selected="false" tabindex="-1">On any website</button>
+    </div>
+    <div class="panel" role="tabpanel" id="p1" aria-labelledby="t1"><div><h3>For apps you build</h3><p>A script tag and one call per screen. AirHail runs your own <code>open</code> function, so your router, login and permissions apply as always.</p><ul><li>Screens with filters</li><li>Searches and spoken answers</li><li>Actions that ask for a yes first</li><li>Reports that run in the background</li></ul><p><a href="docs/index.html#build-your-snippet">Build your own snippet</a></p></div>
+<pre tabindex="0"><code>&lt;script src="https://your-voice-server/sdk/airhail.js"&gt;&lt;/script&gt;
+&lt;script&gt;
+  const pg = AirHail.init({
+    server: "https://your-voice-server",
+    key: "pk_your_app",
+  });
+
+  pg.screen("purchaseBills", {
+    title: "Purchase bills",
+    keywords: ["vendor bills"],
+    params: { supplier: "string", from: "date", to: "date",
+              status: { type: "enum", enum: ["paid", "unpaid"] } },
+    open: (p) =&gt; router.push({ path: "/purchases", query: p }),
+  });
+&lt;/script&gt;</code></pre></div>
+    <div class="panel" role="tabpanel" id="p2" aria-labelledby="t2" hidden><div><h3>For apps with an API</h3><p>Import your OpenAPI description, give things the names people say, and load the file with one script tag. No JavaScript to write.</p><ul><li>GET requests become questions and searches</li><li>Requests that change data are left out until you name them</li><li>A checker explains mistakes and can run in CI</li></ul><p><a href="docs/config-file.html">Read about the file</a></p></div>
+<pre tabindex="0"><code># write airhail.json from your API description
+python -m airhail_core import openapi.json
+
+# find mistakes, then try a sentence
+python -m airhail_core check airhail.json
+python -m airhail_core try airhail.json "available science books"
+
+&lt;!-- then, in your page --&gt;
+&lt;script src="https://your-voice-server/sdk/airhail.js"
+        data-key="pk_your_app"
+        data-config="/airhail.json"&gt;&lt;/script&gt;</code></pre></div>
+    <div class="panel" role="tabpanel" id="p3" aria-labelledby="t3" hidden><div><h3>For sites you can't change</h3><p>The browser extension for Edge and Chrome reads the page as it is and uses its menus, filters and buttons. It's off everywhere until you switch it on for a site.</p><ul><li>No code in the website</li><li>The site can't reach the microphone</li><li>Works with a wake word of your choice</li></ul><p><a href="docs/extension.html">Install the extension</a></p></div>
+<pre tabindex="0"><code># build it once
+node connectors/extension/build.mjs
+
+# start the voice server on this computer
+python -m airhail_server
+
+# then, in the browser
+#  1. open edge://extensions and turn on Developer mode
+#  2. Load unpacked: connectors/extension/dist
+#  3. open your site, click AirHail,
+#     and choose "Switch on for this site"</code></pre></div>
+  </div>
+</section>
+
+<section class="band ears" id="listening">
+  <div class="wide">
+    <h2>It listens the way you want</h2>
+    <div class="modes">
+      <div><svg viewBox="0 0 200 60" preserveAspectRatio="xMinYMid" aria-hidden="true"><path class="q" d="M0 30H200"/><path class="v" d="M70 30q5-24 10 0t10 0 10 0 10 0 10 0"/></svg><h3>Push to talk</h3><p>The microphone is on only after you press the button or <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Space</kbd>. This is the default.</p></div>
+      <div><svg viewBox="0 0 200 60" preserveAspectRatio="xMinYMid" aria-hidden="true"><path class="q" d="M0 30H200"/><path class="v" d="M20 30q5-24 10 0t10 0 10 0M90 30q5-24 10 0t10 0 10 0M160 30q5-24 10 0t10 0"/></svg><h3>Hands-free</h3><p>After each spoken command it listens again for the next one, until you stop talking.</p></div>
+      <div><svg viewBox="0 0 200 60" preserveAspectRatio="xMinYMid" aria-hidden="true"><path class="q" d="M0 30q5-14 10 0t10 0 10 0 10 0 10 0 10 0 10 0 10 0 10 0 10 0"/><path class="v" d="M100 30q5-26 10 0t10 0 10 0 10 0 10 0"/><path class="q" d="M150 30H200"/></svg><h3>Wake word</h3><p>It hears the room but does nothing until a sentence starts with your words, such as "Hey Acme".</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="band safe" id="safety">
+  <div class="wide">
+    <div class="split"><h2>Your app keeps the controls</h2><p>AirHail asks your app to do things. Your app decides, with the signed-in user's own rights.</p></div>
+    <ul class="rules">
+      <li><b>Only what you allow</b>The model picks from the calls your app registered, and each one is checked before it runs.</li>
+      <li><b>A yes before changes</b>Anything that creates, sends, pays or deletes can ask first, on screen or by voice.</li>
+      <li><b>No screenshots</b>The server gets a short text description of the screen. Password and card fields are never sent.</li>
+      <li><b>Speech stays on your server</b>Whisper runs locally by default. Sending recordings to Google for better Hindi is your choice.</li>
+      <li><b>Harder commands use a model</b>They go to the language model you choose, with a text description of the screen. You can switch that off.</li>
+      <li><b>Signed-in users only</b>Keys are tied to your site's address, and your backend can sign a short-lived token for each user.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="band state" id="status">
+  <div class="wide split">
+    <div><h2>Where it stands today</h2><p>AirHail is a working prototype under the MIT licence. You run it yourself, on your own server.</p><p><a class="btn" href="docs/index.html">Get started</a></p></div>
+    <dl>
+      <dt>Works now</dt><dd>English by voice and typing. Hindi and Hinglish by typing, and by voice with Google's speech models. Web SDK, config file, Edge and Chrome extension, admin dashboard.</dd>
+      <dt>Tested so far</dt><dd>Speech was tested mostly with computer voices, so try it with your own people before you rely on it.</dd>
+      <dt>Not yet</dt><dd>Gujarati speech, phones, recognising whose voice it is, and a hosted service.</dd>
+    </dl>
+  </div>
+</section>
+</main>
+<footer class="foot"><div class="wide"><span class="logo">AirHail</span><nav aria-label="Footer"><a href="#demo">Demo</a><a href="docs/index.html">Quick start</a><a href="docs/integration-guide.html">Integration guide</a><a href="docs/architecture.html">Architecture</a><a href="docs/security.html">Security</a></nav><span>MIT licence</span></div></footer>
+<script src="assets/wing.js"></script><script src="assets/demo.js"></script><script src="assets/flight.js"></script>
+</body></html>

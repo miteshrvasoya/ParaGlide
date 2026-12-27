@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voice check - AirHail</title>
+<style>
+  :root { color-scheme: light dark; --line: color-mix(in srgb, currentColor 18%, transparent); --main: #2457d6; }
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 820px; margin: 0 auto; padding: 28px 20px 60px; }
+  h1 { font-size: 26px; margin: 0 0 4px; } p { margin: 6px 0 14px; } .soft { opacity: .75; font-size: 14px; }
+  button { font: inherit; padding: 10px 18px; border-radius: 8px; border: 1px solid var(--line); cursor: pointer; }
+  #record { background: var(--main); color: #fff; border: 0; font-weight: 600; min-width: 190px; }
+  #record.on { background: #b3261e; } button:focus-visible, input:focus-visible { outline: 3px solid var(--main); outline-offset: 2px; }
+  .row { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin: 18px 0; }
+  meter { width: 200px; height: 14px; } label { display: block; font-weight: 600; margin-top: 14px; }
+  input { font: inherit; width: 100%; box-sizing: border-box; padding: 9px 11px; border-radius: 8px; border: 1px solid var(--line); }
+  section { border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px; margin: 18px 0; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0; } td, th { text-align: left; padding: 8px 10px 8px 0; border-top: 1px solid var(--line); vertical-align: top; }
+  th { font-weight: 600; width: 210px; } td:last-child { width: 60px; text-align: right; font-variant-numeric: tabular-nums; }
+  audio { width: 100%; height: 36px; }
+</style>
+<h1>Voice check</h1>
+<p>Say a command the way you normally would, and see what each speech model hears.</p>
+<p class="soft" id="where"></p>
+<label for="words">Words and names from your app (optional, helps every model)</label>
+<input id="words" placeholder="B2B sales bills, Purchase bills, Ravi Sharma">
+<div class="row">
+  <button id="record">Start recording</button><meter id="level" min="0" max="1" aria-label="Microphone level"></meter>
+  <span id="status" role="status"></span>
+</div>
+<div id="clips"></div>
+<script>
+const $ = (s, e = document) => e.querySelector(s);
+const make = (tag, text) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; return e; };
+let engines = { google: [], local: [] }, rec = null, busy = false;
+
+fetch("voice-check/engines").then((r) => r.json()).then((e) => {
+  engines = e;
+  $("#where").textContent = `Recordings are saved on this computer in ${e.folder}. ` + (e.google.length
+    ? "They are also sent to Google, because Gemini speech is switched on." : "They don't leave it.");
+});
+$("#words").value = localStorage.getItem("pg-voice-words") || "";
+
+async function start() {
+  $("#status").textContent = "Starting the microphone...";
+  const ctx = new AudioContext({ sampleRate: 16000 });
+  let stream;
+  try {
+    await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([`registerProcessor("tap", class extends AudioWorkletProcessor {
+      process(i) { if (i[0] && i[0][0]) this.port.postMessage(i[0][0].slice(0)); return true; } })`], { type: "application/javascript" })));
+    // The same settings as the AirHail button.
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+  } catch (e) { ctx.close(); $("#status").textContent = "The microphone couldn't start: " + e.message; return; }
+  const node = new AudioWorkletNode(ctx, "tap"), parts = [];
+  node.port.onmessage = (e) => { parts.push(e.data); let p = 0; for (const v of e.data) p = Math.max(p, Math.abs(v)); $("#level").value = Math.max(p, $("#level").value * .95); };
+  ctx.createMediaStreamSource(stream).connect(node);
+  rec = { ctx, stream, node, parts, timer: setTimeout(stop, 29000) };
+  $("#record").textContent = "Stop"; $("#record").classList.add("on");
+  $("#status").textContent = "Speak now, then press Stop. " + (stream.getAudioTracks()[0].label || "");
+}
+
+async function stop() {
+  const r = rec; rec = null; if (!r) return;
+  clearTimeout(r.timer); r.node.disconnect(); r.stream.getTracks().forEach((t) => t.stop()); r.ctx.close();
+  $("#record").textContent = "Start recording"; $("#record").classList.remove("on"); $("#level").value = 0;
+  const all = new Int16Array(r.parts.reduce((n, p) => n + p.length, 0)); let at = 0;
+  for (const p of r.parts) for (const v of p) all[at++] = Math.max(-1, Math.min(1, v)) * 32767;
+  const reply = await fetch("voice-check/clips", { method: "POST", headers: { "Content-Type": "application/x-pcm16" }, body: all.buffer });
+  if (!reply.ok) { $("#status").textContent = "That was too short. Try again."; return; }
+  await show(await reply.json(), all);
+}
+
+const post = (id, body) => fetch(`voice-check/clips/${id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json());
+
+function wav(pcm) {
+  const h = new DataView(new ArrayBuffer(44)), n = pcm.byteLength, s = (o, t) => [...t].forEach((c, i) => h.setUint8(o + i, c.charCodeAt(0)));
+  s(0, "RIFF"); h.setUint32(4, 36 + n, true); s(8, "WAVEfmt "); h.setUint32(16, 16, true); h.setUint16(20, 1, true); h.setUint16(22, 1, true);
+  h.setUint32(24, 16000, true); h.setUint32(28, 32000, true); h.setUint16(32, 2, true); h.setUint16(34, 16, true); s(36, "data"); h.setUint32(40, n, true);
+  return URL.createObjectURL(new Blob([h, pcm], { type: "audio/wav" }));
+}
+
+async function show(clip, pcm) {
+  const box = make("section"), table = make("table"), player = make("audio"), words = $("#words").value;
+  localStorage.setItem("pg-voice-words", words);
+  player.controls = true; player.src = wav(pcm);
+  box.append(make("p", `Sound: ${clip.sound.advice} (${clip.sound.speech} s of speech in ${clip.sound.seconds} s)`), player, table);
+  const label = make("label", "What did you really say?"), said = make("input");
+  said.id = "said-" + clip.id; label.htmlFor = said.id;
+  said.onchange = () => post(clip.id, { said: said.value }).then(() => { $("#status").textContent = "Saved."; });
+  box.append(label, said); $("#clips").prepend(box);
+  $("#status").textContent = "Listening with each model..."; busy = true; $("#record").disabled = true;
+  try {
+    for (const engine of [...engines.google, ...engines.local]) {
+      const row = table.insertRow(), name = make("th", engine + (engines.google.includes(engine) ? " (Google)" : " (this computer)"));
+      name.scope = "row"; row.append(name); const text = row.insertCell(), time = row.insertCell(); text.textContent = "...";
+      const r = await post(clip.id, { engine, words }).catch(() => ({ error: "no answer" }));
+      text.textContent = r.error ? `(${r.error})` : r.text || "(nothing)"; time.textContent = r.seconds ? r.seconds + " s" : "";
+    }
+    $("#status").textContent = "Done. Type what you really said, then record the next one.";
+  } finally { busy = false; $("#record").disabled = false; }
+}
+$("#record").onclick = () => busy ? 0 : rec ? stop() : start();
+</script>

@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AirHail dashboard</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/admin/dashboard.css">
+<script src="/admin/dashboard.js" defer></script>
+</head>
+<body>
+<main id="door" class="door" hidden>
+  <h1>AirHail dashboard</h1>
+  <p>See how voice commands are doing in your app. The person who runs the server signs in as <b>operator</b> to manage apps and keys.</p>
+  <form id="sign-in">
+    <label for="key">App key, or operator</label>
+    <input id="key" name="username" autocomplete="username" spellcheck="false" placeholder="pk_..." required>
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required>
+    <button class="main">Sign in</button>
+    <p id="refused" class="refused" role="alert"></p>
+  </form>
+  <p class="small">The person who runs the voice server gives you both.</p>
+</main>
+
+<div id="manage" hidden>
+  <header>
+    <h1>Apps and keys</h1>
+    <span class="fill"></span>
+    <button id="out-manage">Sign out</button>
+  </header>
+  <main>
+    <section id="made" class="card made" aria-live="polite" hidden></section>
+    <section class="card">
+      <h2>Add an app</h2>
+      <form id="new-app" class="grid">
+        <label for="n-name">Name of the app</label>
+        <input id="n-name" maxlength="80" placeholder="eVitalRx" required>
+        <label for="n-origins">Addresses where it runs, one per line</label>
+        <textarea id="n-origins" rows="3" spellcheck="false" placeholder="https://app.example.com&#10;http://localhost:3000" required></textarea>
+        <p class="small">The voice server only talks to pages from these addresses. A path, or a bare * for all sites, is refused.</p>
+        <label class="check"><input type="checkbox" id="n-signed" checked> Your backend signs a token for each user (recommended; needed for any server others can reach)</label>
+        <button class="main">Create the app</button>
+        <p id="n-error" class="refused" role="alert"></p>
+      </form>
+    </section>
+    <section class="card">
+      <h2>Apps</h2>
+      <div id="apps" class="apps"></div>
+    </section>
+    <section class="card">
+      <h2>Latest changes</h2>
+      <div id="changes" class="scroll"></div>
+    </section>
+  </main>
+</div>
+
+<div id="board" hidden>
+  <header>
+    <button id="back" hidden>← Apps</button>
+    <h1>Voice commands</h1>
+    <span id="app" class="app"></span>
+    <span class="fill"></span>
+    <button id="out">Sign out</button>
+  </header>
+  <main>
+    <p id="notice" class="notice" hidden></p>
+    <div class="filters">
+      <div id="ranges" class="ranges" role="group" aria-label="Period">
+        <button data-days="1">Today</button>
+        <button data-days="7">7 days</button>
+        <button data-days="30">30 days</button>
+        <button data-days="90">90 days</button>
+      </div>
+      <span id="fresh" class="small" aria-live="polite"></span>
+    </div>
+
+    <section id="tiles" class="tiles" aria-label="Summary"></section>
+
+    <section class="card">
+      <div class="head">
+        <h2 id="chart-title">Commands per day</h2>
+        <ul class="legend">
+          <li><i class="worked"></i>Worked</li>
+          <li><i class="cancelled"></i>Cancelled by the person</li>
+          <li><i class="failed"></i>Failed</li>
+        </ul>
+        <button id="as-table" aria-pressed="false">Show as table</button>
+      </div>
+      <div id="chart" class="chart"></div>
+      <div id="chart-table" class="scroll" hidden></div>
+    </section>
+
+    <div class="pair">
+      <section class="card">
+        <h2>Why commands failed</h2>
+        <div id="reasons"></div>
+      </section>
+      <section class="card">
+        <h2>What people use most</h2>
+        <div id="used"></div>
+      </section>
+    </div>
+
+    <div class="pair">
+      <section class="card">
+        <h2>Speed</h2>
+        <div id="speed"></div>
+      </section>
+      <section class="card">
+        <h2>Worth knowing</h2>
+        <div id="notes"></div>
+      </section>
+    </div>
+
+    <section class="card">
+      <h2>Latest failures</h2>
+      <div id="recent" class="scroll"></div>
+    </section>
+    <p id="kept" class="small"></p>
+  </main>
+</div>
+<div id="tip" class="tip" role="status" hidden></div>
+</body>
+</html>

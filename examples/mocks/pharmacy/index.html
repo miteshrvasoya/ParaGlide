@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PharmaBill (pilot mock)</title>
+  <link rel="stylesheet" href="../_kit/kit.css">
+</head>
+<body>
+  <div class="mocknote">Pilot mock: a stand-in for a pharmacy billing system such as eVitalRx. Fictional data. Not the real product.</div>
+  <header class="top">
+    <div class="brand">PharmaBill <span>pilot mock</span></div>
+    <div class="stats" data-pg-ignore>
+      <span>Your clicks: <b id="clicks">0</b></span>
+      <span>Clicks saved by voice: <b id="saved">0</b></span>
+    </div>
+  </header>
+  <div class="layout">
+    <nav class="sidebar" aria-label="Main menu">
+      <a href="#/dashboard">Dashboard</a>
+      <div class="group" data-pg-group="Sales"><button class="group-head" type="button">Sales</button>
+        <div class="group-links"><a href="#/sales/bills">Sales bills</a><a href="#/sales/customers">Customers</a></div></div>
+      <div class="group" data-pg-group="Purchases"><button class="group-head" type="button">Purchases</button>
+        <div class="group-links"><a href="#/purchases/bills">Purchase bills</a><a href="#/purchases/distributors">Distributors</a>
+          <a href="#/purchases/orders">Purchase orders</a></div></div>
+      <div class="group" data-pg-group="Inventory"><button class="group-head" type="button">Inventory</button>
+        <div class="group-links"><a href="#/inventory/medicines">Medicines</a><a href="#/inventory/stock">Stock and expiry</a></div></div>
+      <div class="group" data-pg-group="Reports"><button class="group-head" type="button">Reports</button>
+        <div class="group-links"><a href="#/reports/gst">GST summary</a><a href="#/reports/center">Report center</a></div></div>
+      <div class="group" data-pg-group="Settings"><button class="group-head" type="button">Settings</button>
+        <div class="group-links"><a href="#/settings/users">Users</a><a href="#/settings/shop">Shop profile</a></div></div>
+    </nav>
+    <main id="view"></main>
+  </div>
+  <script src="../_kit/kit.js"></script>
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+  <script src="/sdk/airhail.js"></script>
+  <script src="airhail-setup.js"></script>
+</body>
+</html>

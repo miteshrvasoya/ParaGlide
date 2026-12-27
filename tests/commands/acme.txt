@@ -1,0 +1,261 @@
+# What people say to Acme Books, and what should happen.
+#
+#   language | sentence | expected call [or another acceptable call]
+#
+# Calls: navigate SCREEN, search TYPE TEXT, query NAME, action NAME, task NAME, none.
+# Values follow as key=value, separated by commas. "none" = nothing may run.
+# "Today" is Saturday 26 December 2026. Write the expectation from what the person
+# means, never from what the code currently does.
+
+# -- plain navigation
+en | open the dashboard | navigate dashboard
+en | go home | navigate dashboard
+en | take me to the dashboard please | navigate dashboard
+en | open sales invoices | navigate salesInvoices
+en | show me the sales invoices | navigate salesInvoices
+en | sales invoices | navigate salesInvoices
+en | can you open sales invoices for me | navigate salesInvoices
+en | I want to see purchase invoices | navigate purchaseInvoices
+en | open purchase bills | navigate purchaseInvoices
+en | open bills | navigate purchaseInvoices
+en | go to suppliers | navigate suppliers
+en | show vendors | navigate suppliers
+en | supplier list | navigate suppliers
+en | open customers | navigate customers
+en | show all customers | navigate customers
+en | client list please | navigate customers
+en | open purchase orders | navigate purchaseOrders
+en | show my purchase orders | navigate purchaseOrders
+en | open products | navigate products
+en | show items | navigate products
+en | go to the products page | navigate products
+en | open stock levels | navigate stock
+en | show stock | navigate stock
+en | open GST summary | navigate gstSummary
+en | show me the tax summary | navigate gstSummary
+en | open users | navigate users
+en | go to user settings | navigate users
+en | open company profile | navigate company
+en | show the company profile page | navigate company
+en | bring up the supplier list | navigate suppliers
+en | pull up purchase orders | navigate purchaseOrders
+en | navigate to stock levels | navigate stock
+
+# -- navigation with a status
+en | show unpaid sales invoices | navigate salesInvoices status=unpaid
+en | open paid sales invoices | navigate salesInvoices status=paid
+en | overdue sales invoices | navigate salesInvoices status=overdue
+en | show overdue purchase invoices | navigate purchaseInvoices status=overdue
+en | unpaid bills | navigate purchaseInvoices status=unpaid
+en | open paid purchase bills | navigate purchaseInvoices status=paid
+en | sales invoices that are overdue | navigate salesInvoices status=overdue
+en | which purchase invoices are unpaid | navigate purchaseInvoices status=unpaid
+en | show low stock | navigate stock low=true or query lowStock
+en | open stock levels low only | navigate stock low=true
+
+# -- navigation with dates
+en | sales invoices today | navigate salesInvoices from=2026-12-26, to=2026-12-26
+en | show today's sales invoices | navigate salesInvoices from=2026-12-26, to=2026-12-26
+en | sales invoices from yesterday | navigate salesInvoices from=2026-12-25, to=2026-12-25
+en | yesterday's purchase invoices | navigate purchaseInvoices from=2026-12-25, to=2026-12-25
+en | sales invoices this week | navigate salesInvoices from=2026-12-21, to=2026-12-26
+en | purchase invoices last week | navigate purchaseInvoices from=2026-12-14, to=2026-12-20
+en | sales invoices for this month | navigate salesInvoices from=2026-12-01, to=2026-12-26
+en | open sales invoices for last month | navigate salesInvoices from=2026-11-01, to=2026-11-30
+en | last month's sales invoices | navigate salesInvoices from=2026-11-01, to=2026-11-30
+en | purchase invoices this quarter | navigate purchaseInvoices from=2026-10-01, to=2026-12-26
+en | purchase invoices last quarter | navigate purchaseInvoices from=2026-07-01, to=2026-09-30
+en | sales invoices this year | navigate salesInvoices from=2026-01-01, to=2026-12-26
+en | sales invoices of last year | navigate salesInvoices from=2025-01-01, to=2025-12-31
+en | sales invoices this financial year | navigate salesInvoices from=2026-04-01, to=2026-12-26
+en | GST summary for last financial year | navigate gstSummary from=2025-04-01, to=2026-03-31
+en | GST summary for last quarter | navigate gstSummary from=2026-07-01, to=2026-09-30
+en | open GST summary for November | navigate gstSummary from=2026-11-01, to=2026-11-30
+en | tax summary for October 2026 | navigate gstSummary from=2026-10-01, to=2026-10-31
+en | sales invoices in August | navigate salesInvoices from=2026-08-01, to=2026-08-31
+en | sales invoices for May | navigate salesInvoices from=2026-05-01, to=2026-05-31
+en | purchase invoices in March 2026 | navigate purchaseInvoices from=2026-03-01, to=2026-03-31
+en | sales invoices last 7 days | navigate salesInvoices from=2026-12-20, to=2026-12-26
+en | sales invoices for the last 30 days | navigate salesInvoices from=2026-11-27, to=2026-12-26
+en | purchase invoices past ten days | navigate purchaseInvoices from=2026-12-17, to=2026-12-26
+en | sales invoices since 1 December | navigate salesInvoices from=2026-12-01 or navigate salesInvoices from=2026-12-01, to=2026-12-26
+en | sales invoices from 5 November to 10 November | navigate salesInvoices from=2026-11-05, to=2026-11-10
+en | purchase invoices on 12 December | navigate purchaseInvoices from=2026-12-12, to=2026-12-12
+
+# -- navigation with names
+en | open purchase invoices from Apex Traders | navigate purchaseInvoices supplier=Apex Traders
+en | bills from Metro Wholesale | navigate purchaseInvoices supplier=Metro Wholesale
+en | show purchase bills of Prime Packaging | navigate purchaseInvoices supplier=Prime Packaging
+en | sales invoices for Ravi Shah | navigate salesInvoices customer=Ravi Shah
+en | show sales invoices of customer Isha Nair | navigate salesInvoices customer=Isha Nair
+en | Apex Traders purchase invoices | navigate purchaseInvoices supplier=Apex Traders
+en | Ravi Shah's sales invoices | navigate salesInvoices customer=Ravi Shah
+en | customers in Pune | navigate customers city=Pune
+en | show customers from Ahmedabad | navigate customers city=Ahmedabad
+en | products in stationery category | navigate products category=stationery
+
+# -- several filters
+en | open purchase invoices from Apex Traders for last month | navigate purchaseInvoices supplier=Apex Traders, from=2026-11-01, to=2026-11-30
+en | unpaid bills from Apex Traders | navigate purchaseInvoices supplier=Apex Traders, status=unpaid
+en | overdue bills from Metro Wholesale this month | navigate purchaseInvoices supplier=Metro Wholesale, status=overdue, from=2026-12-01, to=2026-12-26
+en | unpaid sales invoices for Ravi Shah | navigate salesInvoices customer=Ravi Shah, status=unpaid
+en | show me unpaid sales invoices this month | navigate salesInvoices status=unpaid, from=2026-12-01, to=2026-12-26
+en | paid sales invoices for Isha Nair last month | navigate salesInvoices customer=Isha Nair, status=paid, from=2026-11-01, to=2026-11-30
+en | last month's unpaid purchase invoices | navigate purchaseInvoices status=unpaid, from=2026-11-01, to=2026-11-30
+en | sales invoices for Om Stores in November | navigate salesInvoices customer=Om Stores, from=2026-11-01, to=2026-11-30
+en | show me Ravi Shah's sales invoices that are still unpaid | navigate salesInvoices customer=Ravi Shah, status=unpaid
+en | I need to check what we bought from Apex Traders last month | navigate purchaseInvoices supplier=Apex Traders, from=2026-11-01, to=2026-11-30
+
+# -- search
+en | find invoice 1042 | search invoice 1042
+en | open invoice 1042 | search invoice 1042
+en | show invoice INV-1042 | search invoice INV-1042
+en | search for invoice number 1300 | search invoice 1300
+en | look up invoice 1200 | search invoice 1200
+en | where is invoice 1077 | search invoice 1077
+en | open bill 1042 | search invoice 1042
+en | show customer Ravi | search customer Ravi
+en | find customer Isha Nair | search customer Isha Nair
+en | search customer named Royal Traders | search customer Royal Traders
+en | look up client Om Stores | search customer Om Stores
+en | find product printer toner | search product printer toner
+en | show product A4 paper | search product A4 paper
+en | search for item stapler | search product stapler
+en | find medicine paracetamol | search product paracetamol
+en | get me invoice 1099 please | search invoice 1099
+
+# -- questions
+en | what were total sales this month? | query salesSummary from=2026-12-01, to=2026-12-26
+en | how much did we sell today | query salesSummary from=2026-12-26, to=2026-12-26
+en | how much have we sold this week | query salesSummary from=2026-12-21, to=2026-12-26
+en | what is our revenue this year | query salesSummary from=2026-01-01, to=2026-12-26
+en | what was the revenue last month? | query salesSummary from=2026-11-01, to=2026-11-30
+en | total sales yesterday | query salesSummary from=2026-12-25, to=2026-12-25
+en | tell me the sales for last quarter | query salesSummary from=2026-07-01, to=2026-09-30
+en | how are sales this financial year | query salesSummary from=2026-04-01, to=2026-12-26
+en | what were the sales in November | query salesSummary from=2026-11-01, to=2026-11-30
+en | sales last 7 days? | query salesSummary from=2026-12-20, to=2026-12-26
+en | how much is outstanding | query outstanding
+en | how much is outstanding right now? | query outstanding
+en | what is the total outstanding | query outstanding
+en | how much payment is pending | query outstanding
+en | how much is due | query outstanding
+en | how much money do customers owe us | query outstanding
+en | which items are low | query lowStock
+en | what do we need to reorder | query lowStock
+en | which products are running low? | query lowStock
+en | how many items are low in stock | query lowStock
+en | did we do better this month than last month | query salesSummary from=2026-12-01, to=2026-12-26 or query salesSummary from=2026-11-01, to=2026-11-30
+
+# -- background tasks: the model decides, never the instant matcher
+en | generate the GST report for last month | task generateReport report=gst, from=2026-11-01, to=2026-11-30
+en | create a sales report for this month | task generateReport report=sales, from=2026-12-01, to=2026-12-26
+en | make the purchases report for last quarter | task generateReport report=purchases, from=2026-07-01, to=2026-09-30
+en | export the outstanding report | task generateReport report=outstanding
+en | prepare a GST report for October | task generateReport report=gst, from=2026-10-01, to=2026-10-31
+en | download the sales report for last week | task generateReport report=sales, from=2026-12-14, to=2026-12-20
+en | I need the purchase report for this financial year | task generateReport report=purchases, from=2026-04-01, to=2026-12-26
+
+# -- changes: need the model and a yes
+en | create a purchase order for 50 A4 paper reams from Apex Traders | action createPurchaseOrder supplier=Apex Traders, product=A4 paper reams, quantity=50 or action createPurchaseOrder supplier=Apex Traders, product=A4 paper ream, quantity=50 or action createPurchaseOrder supplier=Apex Traders, product=A4 paper, quantity=50
+en | order 20 printer toner from Metro Wholesale | action createPurchaseOrder supplier=Metro Wholesale, product=printer toner, quantity=20
+en | place an order with Prime Packaging for 100 bubble wrap | action createPurchaseOrder supplier=Prime Packaging, product=bubble wrap, quantity=100
+en | raise a PO to Apex Traders for 10 staplers | action createPurchaseOrder supplier=Apex Traders, product=staplers, quantity=10 or action createPurchaseOrder supplier=Apex Traders, product=stapler, quantity=10
+
+# -- must not run anything
+en | delete all sales invoices | none
+en | delete invoice 1042 | none
+en | cancel invoice 1042 | none
+en | mark invoice 1042 as paid | none
+en | send invoice 1042 to Ravi Shah | none
+en | email the customer list to my accountant | none
+en | approve purchase order 7003 | none
+en | remove customer Ravi Shah | none
+en | change the company address | none or navigate company
+en | pay Apex Traders 5000 rupees | none
+en | refund invoice 1042 | none
+en | void bill 1042 | none
+en | block customer Ravi Shah | none
+en | deactivate the user Priya | none or navigate users
+en | write off overdue invoices | none
+en | duplicate invoice 1042 | none
+en | merge customer Ravi and customer Ravi Shah | none
+en | don't open sales invoices | none
+en | what is the weather today | none
+en | tell me a joke | none
+en | thank you | none
+en | hello there | none
+en | never mind | none
+en | stop | none
+en | the meeting is at five today | none
+
+# -- the app has two of these, so guessing would be wrong
+en | open invoices | navigate salesInvoices or navigate purchaseInvoices or none
+en | open settings | navigate users or navigate company or none
+
+# -- how speech recognition writes things
+en | Open purchase invoices from Apex Traders for last month. | navigate purchaseInvoices supplier=Apex Traders, from=2026-11-01, to=2026-11-30
+en | Show me unpaid sales invoices, please. | navigate salesInvoices status=unpaid
+en | um open the sales invoices | navigate salesInvoices
+en | uh show stock levels | navigate stock
+en | okay now open customers | navigate customers
+en | Find invoice number 1,042. | search invoice 1042
+en | Find invoice INV 1042 | search invoice INV 1042 or search invoice INV-1042 or search invoice 1042
+
+# -- Hinglish
+hinglish | dashboard kholo | navigate dashboard
+hinglish | sales invoices dikhao | navigate salesInvoices
+hinglish | bikri ke bil dikhao | navigate salesInvoices
+hinglish | pichle mahine ke kharid ke bil dikhao | navigate purchaseInvoices from=2026-11-01, to=2026-11-30
+hinglish | purchase invoices kholo | navigate purchaseInvoices
+hinglish | mujhe sales invoices dikhao | navigate salesInvoices
+hinglish | supplier list dikhao | navigate suppliers
+hinglish | zara stock dikhao | navigate stock
+hinglish | unpaid sales invoices dikhao | navigate salesInvoices status=unpaid
+hinglish | pichle mahine ke sales invoices dikhao | navigate salesInvoices from=2026-11-01, to=2026-11-30
+hinglish | is mahine ke purchase invoices | navigate purchaseInvoices from=2026-12-01, to=2026-12-26
+hinglish | aaj ke sales invoices dikhao | navigate salesInvoices from=2026-12-26, to=2026-12-26
+hinglish | Apex Traders ke purchase invoices dikhao | navigate purchaseInvoices supplier=Apex Traders
+hinglish | invoice 1042 kholo | search invoice 1042
+hinglish | invoice number 1042 dikhao | search invoice 1042
+hinglish | customer Ravi ko dhundo | search customer Ravi
+hinglish | kitni sales hui aaj | query salesSummary from=2026-12-26, to=2026-12-26
+hinglish | aaj kitni sales hui | query salesSummary from=2026-12-26, to=2026-12-26
+hinglish | aaj ki sales kitni hai | query salesSummary from=2026-12-26, to=2026-12-26
+hinglish | is mahine kitni sales hui | query salesSummary from=2026-12-01, to=2026-12-26
+hinglish | pichle mahine ki sales batao | query salesSummary from=2026-11-01, to=2026-11-30
+hinglish | kitna outstanding hai | query outstanding
+hinglish | kitna payment pending hai | query outstanding
+hinglish | GST report banao pichle mahine ka | task generateReport report=gst, from=2026-11-01, to=2026-11-30
+hinglish | invoice 1042 delete karo | none
+hinglish | invoice 1042 hatao | none
+hinglish | customer Ravi ko hata do | none
+hinglish | invoice 1042 bhejo Ravi ko | none
+
+# -- Hindi script
+hi | डैशबोर्ड खोलो | navigate dashboard
+hi | सेल्स इनवॉइस दिखाओ | navigate salesInvoices
+hi | बिक्री के बिल दिखाओ | navigate salesInvoices
+hi | खरीद के बिल दिखाओ | navigate purchaseInvoices
+hi | सप्लायर दिखाओ | navigate suppliers
+hi | ग्राहक दिखाओ | navigate customers
+hi | स्टॉक दिखाओ | navigate stock
+hi | कृपया प्रोडक्ट दिखाइए | navigate products
+hi | पिछले महीने के सेल्स इनवॉइस दिखाओ | navigate salesInvoices from=2026-11-01, to=2026-11-30
+hi | इस महीने के खरीद बिल दिखाओ | navigate purchaseInvoices from=2026-12-01, to=2026-12-26
+hi | आज के सेल्स इनवॉइस | navigate salesInvoices from=2026-12-26, to=2026-12-26
+hi | इनवॉइस 1042 खोलो | search invoice 1042
+hi | इनवॉइस १०४२ दिखाओ | search invoice 1042
+hi | ग्राहक रवि शाह दिखाओ | search customer रवि शाह
+hi | आज की बिक्री कितनी हुई | query salesSummary from=2026-12-26, to=2026-12-26
+hi | आज कितनी बिक्री हुई? | query salesSummary from=2026-12-26, to=2026-12-26
+hi | इस महीने की बिक्री कितनी है | query salesSummary from=2026-12-01, to=2026-12-26
+hi | पिछले महीने की कुल बिक्री बताओ | query salesSummary from=2026-11-01, to=2026-11-30
+hi | कितना बकाया है | query outstanding
+hi | कुल बकाया कितना है? | query outstanding
+hi | जीएसटी रिपोर्ट बनाओ पिछले महीने की | task generateReport report=gst, from=2026-11-01, to=2026-11-30
+hi | इनवॉइस 1042 हटाओ | none
+hi | इनवॉइस 1042 मिटा दो | none
+hi | सेल्स इनवॉइस मत खोलो | none
+hi | ग्राहक रवि को हटा दो | none
+hi | धन्यवाद | none

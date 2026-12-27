@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "airhail"
+version = "0.2.0"
+description = "Voice interaction for any app: web SDK + voice server, plus a Windows desktop agent"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+
+[project.optional-dependencies]
+server = ["fastapi>=0.115", "uvicorn[standard]>=0.30", "numpy>=1.26", "faster-whisper>=1.0",
+          "requests>=2.31", "python-dotenv>=1.0"]
+
+[project.scripts]
+airhail = "airhail.__main__:main"
+airhail-server = "airhail_server.__main__:main"
+airhail-config = "airhail_core.__main__:main"
+
+[tool.setuptools]
+packages = ["airhail_core", "airhail", "airhail_server"]
+
+[tool.setuptools.package-dir]
+airhail_core = "core/airhail_core"
+airhail = "connectors/desktop/airhail"
+airhail_server = "server/airhail_server"
+
+[tool.setuptools.package-data]
+airhail_core = ["config.schema.json"]
+airhail_server = ["dashboard/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["real_speech: uses the real speech detector"]

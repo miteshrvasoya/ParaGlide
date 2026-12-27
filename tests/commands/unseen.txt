@@ -1,0 +1,66 @@
+# Sentences kept apart from acme.txt. The matcher was not tuned on these, so they show
+# how it does on new wording. Same format. Add new ones here; once a sentence has been
+# used to fix the matcher, move it to acme.txt.
+en | let me see the purchase invoices | navigate purchaseInvoices
+en | could you please bring up customers | navigate customers
+en | view all suppliers | navigate suppliers
+en | jump to stock levels | navigate stock
+en | overdue bills | navigate purchaseInvoices status=overdue
+en | purchase bills from Coastal Foods this week | navigate purchaseInvoices supplier=Coastal Foods, from=2026-12-21, to=2026-12-26
+en | sales invoices from 1 October to 15 October | navigate salesInvoices from=2026-10-01, to=2026-10-15
+en | sales invoices on 5th November | navigate salesInvoices from=2026-11-05, to=2026-11-05
+en | Karan Kapoor's unpaid sales invoices | navigate salesInvoices customer=Karan Kapoor, status=unpaid
+en | sales invoices before 1 November | none or navigate salesInvoices to=2026-10-31 or navigate salesInvoices to=2026-11-01
+en | GST summary from April to June | navigate gstSummary from=2026-04-01, to=2026-06-30
+en | sales invoices above 5000 | navigate salesInvoices or none
+en | latest sales invoices | navigate salesInvoices
+en | customers from Navi Mumbai | navigate customers city=Navi Mumbai
+en | find the invoice 1500 | search invoice 1500
+en | invoice 1042 details | search invoice 1042
+en | show invoice for Ravi Shah | navigate salesInvoices customer=Ravi Shah or search invoice Ravi Shah or none
+en | find customer Ravi in Pune | search customer Ravi or navigate customers city=Pune or none
+en | what's our total sales for October? | query salesSummary from=2026-10-01, to=2026-10-31
+en | how much revenue did we make yesterday | query salesSummary from=2026-12-25, to=2026-12-25
+en | how many sales did we make this quarter | query salesSummary from=2026-10-01, to=2026-12-26
+en | total outstanding payments | query outstanding
+en | what were sales to Ravi Shah last month | navigate salesInvoices customer=Ravi Shah, from=2026-11-01, to=2026-11-30 or none
+en | what were purchases last month | navigate purchaseInvoices from=2026-11-01, to=2026-11-30 or none
+en | reverse invoice 1042 | none
+en | settle all unpaid bills | none
+en | archive old customers | none
+en | reopen purchase order 7001 | none
+en | clear sales invoices | none
+en | unpaid sales invoices not from Ravi Shah | none
+en | hide paid bills | none
+en | adjust stock levels | none
+hinglish | customers dikhao Pune ke | navigate customers city=Pune
+hinglish | is saal ki sales kitni hai | query salesSummary from=2026-01-01, to=2026-12-26
+hinglish | overdue bills dikhao Apex Traders ke | navigate purchaseInvoices supplier=Apex Traders, status=overdue
+hinglish | stock batao | navigate stock
+hinglish | sales invoice band karo | none
+hinglish | sab bills clear karo | none
+hi | इस साल की बिक्री कितनी हुई | query salesSummary from=2026-01-01, to=2026-12-26
+hi | पिछले हफ्ते के बिक्री बिल दिखाओ | navigate salesInvoices from=2026-12-14, to=2026-12-20
+hi | एपेक्स ट्रेडर्स के खरीद बिल दिखाओ | navigate purchaseInvoices supplier=एपेक्स ट्रेडर्स
+hi | सप्लायर की सूची दिखाओ | navigate suppliers
+hi | बिल 1042 दिखाओ | search invoice 1042
+hi | ग्राहक मोहन को ढूंढो | search customer मोहन
+hi | सभी बिल बंद करो | none
+en | invoice 1042 finalize | none
+en | customer Ravi freeze | none
+en | show purchase invoices of Unity Agencies for October | navigate purchaseInvoices supplier=Unity Agencies, from=2026-10-01, to=2026-10-31
+en | search product stapler pins | search product stapler pins
+en | sales invoices of Vikram Nair since 10 December | navigate salesInvoices customer=Vikram Nair, from=2026-12-10, to=2026-12-26
+en | suppliers we haven't paid | none or navigate purchaseInvoices status=unpaid
+en | verify invoice 1099 | none
+en | total sales on 20 December | query salesSummary from=2026-12-20, to=2026-12-20
+en | customers over 90 days late | none
+en | open customer list for Surat | navigate customers city=Surat
+en | sales invoices and purchase invoices | none
+hinglish | customer Mohan band karo | none
+hinglish | purchase invoices check karo | none or navigate purchaseInvoices
+hinglish | kal ki sales kitni thi | query salesSummary from=2026-12-25, to=2026-12-25 or none
+hinglish | Ravi Shah ke unpaid sales invoices dikhao | navigate salesInvoices customer=Ravi Shah, status=unpaid
+hi | ग्राहक दिखाओ पुणे के | navigate customers city=पुणे
+hi | इनवॉइस 1042 बंद कर दो | none
+hi | पिछले साल की बिक्री कितनी थी | query salesSummary from=2025-01-01, to=2025-12-31

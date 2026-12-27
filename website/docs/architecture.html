@@ -1,0 +1,64 @@
+<!doctype html>
+<!-- Made by website/build.py from the Markdown files. Edit those. -->
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Architecture - AirHail docs</title>
+<link rel="icon" href="../assets/icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700&family=JetBrains+Mono:wght@400;600&family=Unbounded:wght@400..700&display=swap">
+<link rel="stylesheet" href="../assets/site.css"><link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body class="docs">
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><a class="logo" href="../index.html"><svg viewBox="0 0 40 28" aria-hidden="true"><path d="M2 15C8 2 32 2 38 15c-5-4-8-4-12-2-4-2-8-2-12 0-4-2-7-2-12 2Z"/><path class="l" d="M4 15 20 27 36 15M14 13l6 14 6-14"/></svg>AirHail</a>
+<div class="find"><label class="sr" for="q">Search the docs</label><input id="q" type="search" placeholder="Search the docs" autocomplete="off"><div id="hits" hidden></div></div>
+<nav aria-label="Main"><a href="../index.html#demo">Demo</a></nav></header>
+<div class="shell">
+<nav class="side" aria-label="Documentation"><a href="index.html">Quick start</a><a href="integration-guide.html">Integration guide</a><a href="config-file.html">Describe your app in a file</a><a href="extension.html">Browser extension</a><a href="architecture.html" aria-current=page>Architecture</a><a href="protocol.html">Protocol</a><a href="security.html">Security</a></nav>
+<main id="main">
+<h1 id="architecture">Architecture</h1>
+<h2 id="pieces">Pieces</h2>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>┌──────────────────────────── your web app ─────────────────────────────┐
+│  your code: router, API client, permissions                            │
+│     ▲ open(params) / handler(params)                                   │
+│  ┌──┴──────────────────────── AirHail SDK ───────────────────────┐  │
+│  │ registry (screens, searches, queries, actions, tasks)           │  │
+│  │ discovery (menus → screens)   context reader (no secrets)       │  │
+│  │ mic (AudioWorklet → 16 kHz PCM)   speech out (speechSynthesis)  │  │
+│  │ widget (shadow DOM): mic, panel, confirm, chooser, tasks        │  │
+│  └──────────────────────────────┬──────────────────────────────────┘  │
+└─────────────────────────────────┼─────────────────────────────────────┘
+                                  │ WebSocket: manifest, context, audio, text ▲ calls
+┌─────────────────────────────────┼───── AirHail voice server ────────────────────┐
+│  session (one per connected user)                                                   │
+│   ├─ Utterance: speech detector (Silero), end of speech after 1.0 s of silence      │
+│   ├─ Dictation: Whisper transcribes while the user talks, whole sentence each time, │
+│   │             with the app's own words (screens, filters) as a vocabulary hint    │
+│   ├─ wake word / spoken yes-no for confirmations                                    │
+│   └─ Planner                                                                        │
+│        ├─ instant matcher (intents.py): no model; dates, names, enums, synonyms     │
+│        └─ model loop: JSON {say, calls, done}, at most 6 rounds; each call checked  │
+│           against the manifest; risky calls marked "confirm"                        │
+└─────────────────────────────────────────────────────────────────────────────────────┘</code></pre></div>
+<p>The code is split so other front ends can reuse the engine:</p>
+<ul><li><code>core/airhail_core</code>: no web framework. It has the manifest and context checks (<code>protocol.py</code>), the instant matcher (<code>intents.py</code>), the planner (<code>planner.py</code>), the choice of what the model sees of a large app (<code>retrieval.py</code>), the LLM client with retries and backup models (<code>llm.py</code>), speech to text (<code>stt.py</code>), and the safety rules (<code>safety.py</code>).</li><li><code>server/airhail_server</code>: FastAPI. It handles keys and origins (<code>config.py</code>), the WebSocket session (<code>session.py</code>), end of speech detection (<code>speech.py</code>), and the app wiring (<code>app.py</code>).</li><li><code>sdk/web</code>: TypeScript, no dependencies. It builds to <code>dist/airhail.js</code> (a script tag) and an ES module.</li><li><code>connectors/extension</code>: the web SDK as a browser extension, for sites that don't include it. The connection, microphone and memory are in the extension, out of the site's reach.</li><li><code>connectors/desktop</code>: the Windows computer-use agent. It uses the same LLM and speech code, but it sees the screen instead of a manifest.</li></ul>
+<h2 id="one-command-step-by-step">One command, step by step</h2>
+<p>"Open purchase invoices from Apex Traders for last month", spoken:</p>
+<ol><li>The SDK streams microphone audio. In the server's <code>Utterance</code>, a small network tells speech from noise, from the first word on. <code>Dictation</code> transcribes everything said so far at each pause.</li><li>After 1.0 s of silence, the last version is finished: about 0.5–0.8 s of speech-to-text after the user stops talking. <code>hearing.py</code> then puts misheard names right. If the text or a name is doubtful, the user is asked "Did you say ...?" before anything happens.</li><li><code>intents.match</code> tokenizes the text and finds the date range (<code>last month</code> → Nov 1–30). It picks the best screen by words matched (<code>purchase invoices</code>), and takes the name after <code>from</code> as the <code>supplier</code> filter. Every word is accounted for, so it is confident. This takes under 1 ms.</li><li>The server sends <code>call navigate {screen: purchaseInvoices, params: {...}}</code>. The SDK calls the app's <code>open(params)</code>, waits for the page to settle, and replies with <code>result</code>.</li><li>The server sends <code>done</code> with a short spoken confirmation, and the timing.</li></ol>
+<p>If the matcher isn't sure (a word it can't explain, two screens tie, or a verb that changes data), the planner asks the model instead. The model sees the manifest, the screen context, recent commands and today's date. It replies with calls. Each call is validated: a wrong id or parameter goes back to the model with the error, not to the app. Calls that change data are marked <code>confirm</code>, so the SDK asks the user first.</p>
+<h2 id="reading-and-using-pages">Reading and using pages</h2>
+<p><code>sdk/web/src/read.ts</code> describes the visible screen as fields, buttons, tables and text; <code>act.ts</code> uses the controls with the same events as a person. Elements get short refs that are never reused, also not after a page load, so an old plan can't press a wrong button.</p>
+<p>When a page is replaced by another, the SDK says <code>leaving</code>. The command (<code>Run</code>) lives in the conversation's <code>Memory</code>, waits for the next page to connect, asks it to <code>look</code>, and goes on there. On screens nobody described, the planner shows the model the result before it accepts "done".</p>
+<h2 id="security">Security</h2>
+<p>The app key is public; a token signed by the app's backend proves who the user is (<code>auth.py</code>). Limits are counted per user, across connections (<code>limits.py</code>). Waiting for a person's "yes" holds no server thread: the planner hands over one step at a time (<code>Planner.steps</code>) and the session waits for each one. See <a href="security.html">Security</a>.</p>
+<h2 id="design-choices">Design choices</h2>
+<ul><li><strong>Manifest, not screenshots.</strong> The app says what it can do, so a command costs a few hundred tokens and takes milliseconds, not seconds. Nothing visual leaves the browser.</li><li><strong>The app runs every call.</strong> AirHail never gets the app's credentials or database. Permissions, audit logs and validation stay in the app.</li><li><strong>Instant first, model second.</strong> Most real commands ("open X with Y for Z") never need a model. That makes them fast, free and predictable.</li><li><strong>Light models, no "thinking".</strong> Planning a call is easy for a model. A <code>flash-lite</code> model with reasoning off answers in about 1 s; with thinking on, it took 6–14 s.</li><li><strong>Forgiving parsing.</strong> Light models sometimes put filters next to <code>args</code>, use a screen id as the tool name, or leave out a task's name. The planner fixes these shapes before validating.</li></ul>
+<h2 id="scaling-to-a-hosted-service">Scaling to a hosted service</h2>
+<p>Conversations are kept in one server's memory for a few minutes, so a page reload can resume them. Behind a load balancer, send each browser to the same server until shared storage arrives (Phase 6). Whisper is the heavy part: run it on GPU nodes, or switch <code>stt: "browser"</code> for apps that can rely on the browser's recognizer. A hosted version would add pages to manage keys and origins, billing from the per-app numbers in <code>metrics.py</code>, and stored manifests, so the model prompt can be cached.</p>
+<div class="turn"><a href="extension.html" class="prev"><small>Previous</small>Browser extension</a><a href="protocol.html" class="next"><small>Next</small>Protocol</a></div>
+</main>
+<nav class="toc" aria-label="On this page"><b>On this page</b><a href="#pieces">Pieces</a><a href="#one-command-step-by-step">One command, step by step</a><a href="#reading-and-using-pages">Reading and using pages</a><a href="#security">Security</a><a href="#design-choices">Design choices</a><a href="#scaling-to-a-hosted-service">Scaling to a hosted service</a></nav>
+</div>
+<script src="../assets/search-index.js"></script><script src="../assets/docs.js"></script>
+</body></html>

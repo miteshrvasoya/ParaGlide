@@ -1,0 +1,415 @@
+{
+ "actions": [
+  {
+   "description": null,
+   "id": "placeOrder",
+   "keywords": null,
+   "params": {
+    "quantity": {
+     "type": "number"
+    },
+    "side": {
+     "enum": [
+      "Buy",
+      "Sell"
+     ],
+     "type": "enum"
+    },
+    "stock": {
+     "type": "string"
+    }
+   },
+   "risk": null,
+   "title": "Place order"
+  },
+  {
+   "description": null,
+   "id": "cancelOrder",
+   "keywords": null,
+   "params": {
+    "order": {
+     "type": "string"
+    }
+   },
+   "risk": "blocked",
+   "title": "Cancel an order"
+  },
+  {
+   "description": null,
+   "id": "modifyOrder",
+   "keywords": null,
+   "params": {
+    "order": {
+     "type": "string"
+    },
+    "price": {
+     "type": "number"
+    }
+   },
+   "risk": "blocked",
+   "title": "Modify an order"
+  },
+  {
+   "description": null,
+   "id": "addFunds",
+   "keywords": null,
+   "params": {
+    "amount": {
+     "type": "number"
+    }
+   },
+   "risk": null,
+   "title": "Add money to the account"
+  },
+  {
+   "description": null,
+   "id": "withdrawFunds",
+   "keywords": null,
+   "params": {
+    "amount": {
+     "type": "number"
+    }
+   },
+   "risk": null,
+   "title": "Withdraw funds"
+  },
+  {
+   "description": null,
+   "id": "startSip",
+   "keywords": null,
+   "params": {
+    "amount": {
+     "type": "number"
+    },
+    "fund": {
+     "type": "string"
+    }
+   },
+   "risk": "blocked",
+   "title": "Start a SIP"
+  }
+ ],
+ "app": {
+  "description": "a stock broking app: holdings, orders, positions, watchlist, funds and SIPs",
+  "name": "TradeFolio"
+ },
+ "queries": [
+  {
+   "description": null,
+   "id": "portfolioValue",
+   "keywords": [
+    "worth",
+    "total value",
+    "current value",
+    "net worth",
+    "invested",
+    "portfolio"
+   ],
+   "params": {},
+   "title": "Portfolio value"
+  },
+  {
+   "description": null,
+   "id": "todaysPnL",
+   "keywords": [
+    "today",
+    "day's gain",
+    "p&l",
+    "pnl",
+    "made today",
+    "lost today"
+   ],
+   "params": {},
+   "title": "Today's profit and loss"
+  },
+  {
+   "description": null,
+   "id": "holdingOf",
+   "keywords": [
+    "how many shares",
+    "do I own",
+    "quantity",
+    "my shares of"
+   ],
+   "params": {
+    "stock": {
+     "required": true,
+     "type": "string"
+    }
+   },
+   "title": "Holding in a stock"
+  },
+  {
+   "description": null,
+   "id": "priceOf",
+   "keywords": [
+    "price",
+    "quote",
+    "trading at",
+    "ltp",
+    "rate of"
+   ],
+   "params": {
+    "stock": {
+     "required": true,
+     "type": "string"
+    }
+   },
+   "title": "Price of a stock"
+  },
+  {
+   "description": null,
+   "id": "fundsAvailable",
+   "keywords": [
+    "balance",
+    "margin",
+    "cash",
+    "money available",
+    "withdrawable"
+   ],
+   "params": {},
+   "title": "Funds available"
+  },
+  {
+   "description": null,
+   "id": "bestHoldings",
+   "keywords": [
+    "gainers",
+    "best performing",
+    "top holdings",
+    "biggest gain"
+   ],
+   "params": {},
+   "title": "Best holdings"
+  },
+  {
+   "description": null,
+   "id": "worstHoldings",
+   "keywords": [
+    "losers",
+    "worst performing",
+    "weakest holdings",
+    "biggest loss"
+   ],
+   "params": {},
+   "title": "Worst holdings"
+  },
+  {
+   "description": null,
+   "id": "pendingOrders",
+   "keywords": [
+    "open orders",
+    "waiting orders"
+   ],
+   "params": {},
+   "title": "Pending orders"
+  },
+  {
+   "description": null,
+   "id": "nextSip",
+   "keywords": [
+    "next instalment",
+    "sip date",
+    "when is my sip"
+   ],
+   "params": {},
+   "title": "Next SIP"
+  }
+ ],
+ "screens": [
+  {
+   "description": null,
+   "group": null,
+   "id": "explore",
+   "keywords": [
+    "home",
+    "market",
+    "indices"
+   ],
+   "params": {},
+   "title": "Explore"
+  },
+  {
+   "description": null,
+   "group": null,
+   "id": "holdings",
+   "keywords": [
+    "portfolio",
+    "my stocks",
+    "investments"
+   ],
+   "params": {
+    "result": {
+     "enum": [
+      "profit",
+      "loss"
+     ],
+     "type": "enum"
+    },
+    "sector": {
+     "enum": [
+      "Metals",
+      "Banking",
+      "Energy",
+      "Pharma",
+      "IT",
+      "Consumer",
+      "Telecom",
+      "Auto"
+     ],
+     "type": "enum"
+    }
+   },
+   "title": "Holdings"
+  },
+  {
+   "description": null,
+   "group": null,
+   "id": "positions",
+   "keywords": [
+    "intraday"
+   ],
+   "params": {},
+   "title": "Positions"
+  },
+  {
+   "description": null,
+   "group": null,
+   "id": "orders",
+   "keywords": [
+    "order book",
+    "trades"
+   ],
+   "params": {
+    "side": {
+     "enum": [
+      "Buy",
+      "Sell"
+     ],
+     "type": "enum"
+    },
+    "status": {
+     "enum": [
+      "pending",
+      "executed",
+      "cancelled"
+     ],
+     "type": "enum"
+    },
+    "symbol": {
+     "type": "string"
+    }
+   },
+   "title": "Orders"
+  },
+  {
+   "description": null,
+   "group": null,
+   "id": "watchlist",
+   "keywords": [
+    "watching",
+    "favourites"
+   ],
+   "params": {},
+   "title": "Watchlist"
+  },
+  {
+   "description": null,
+   "group": null,
+   "id": "sips",
+   "keywords": [
+    "sip",
+    "mutual funds",
+    "systematic investment"
+   ],
+   "params": {},
+   "title": "SIPs"
+  },
+  {
+   "description": null,
+   "group": null,
+   "id": "funds",
+   "keywords": [
+    "balance",
+    "margin",
+    "wallet"
+   ],
+   "params": {},
+   "title": "Funds"
+  },
+  {
+   "description": null,
+   "group": null,
+   "id": "statements",
+   "keywords": [
+    "reports",
+    "ledger",
+    "contract notes"
+   ],
+   "params": {},
+   "title": "Statements"
+  },
+  {
+   "description": null,
+   "group": null,
+   "id": "profile",
+   "keywords": [
+    "account"
+   ],
+   "params": {},
+   "title": "Profile"
+  },
+  {
+   "description": null,
+   "group": null,
+   "id": "stock",
+   "keywords": null,
+   "params": {
+    "symbol": {
+     "type": "id"
+    }
+   },
+   "title": "Stock details"
+  }
+ ],
+ "search": [
+  {
+   "description": "a listed company by name or ticker",
+   "keywords": [
+    "share",
+    "company",
+    "scrip"
+   ],
+   "type": "stock"
+  }
+ ],
+ "tasks": [
+  {
+   "description": null,
+   "id": "generateStatement",
+   "keywords": [
+    "download holdings",
+    "p&l statement"
+   ],
+   "params": {
+    "from": {
+     "type": "date"
+    },
+    "statement": {
+     "enum": [
+      "holdings",
+      "orders",
+      "profit and loss"
+     ],
+     "required": true,
+     "type": "enum"
+    },
+    "to": {
+     "type": "date"
+    }
+   },
+   "risk": null,
+   "title": "Generate statement"
+  }
+ ]
+}

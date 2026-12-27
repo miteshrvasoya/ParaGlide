@@ -1,0 +1,74 @@
+<!doctype html>
+<!-- Made by website/build.py from the Markdown files. Edit those. -->
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Describe your app in a file - AirHail docs</title>
+<link rel="icon" href="../assets/icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700&family=JetBrains+Mono:wght@400;600&family=Unbounded:wght@400..700&display=swap">
+<link rel="stylesheet" href="../assets/site.css"><link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body class="docs">
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><a class="logo" href="../index.html"><svg viewBox="0 0 40 28" aria-hidden="true"><path d="M2 15C8 2 32 2 38 15c-5-4-8-4-12-2-4-2-8-2-12 0-4-2-7-2-12 2Z"/><path class="l" d="M4 15 20 27 36 15M14 13l6 14 6-14"/></svg>AirHail</a>
+<div class="find"><label class="sr" for="q">Search the docs</label><input id="q" type="search" placeholder="Search the docs" autocomplete="off"><div id="hits" hidden></div></div>
+<nav aria-label="Main"><a href="../index.html#demo">Demo</a></nav></header>
+<div class="shell">
+<nav class="side" aria-label="Documentation"><a href="index.html">Quick start</a><a href="integration-guide.html">Integration guide</a><a href="config-file.html" aria-current=page>Describe your app in a file</a><a href="extension.html">Browser extension</a><a href="architecture.html">Architecture</a><a href="protocol.html">Protocol</a><a href="security.html">Security</a></nav>
+<main id="main">
+<h1 id="describe-your-app-in-a-file">Describe your app in a file</h1>
+<p>With <code>airhail.json</code>, an app gets screens, search, questions and actions without any JavaScript. One script tag loads it:</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>&lt;script src="https://your-voice-server/sdk/airhail.js"
+        data-key="pk_your_app" data-config="/airhail.json"&gt;&lt;/script&gt;</code></pre></div>
+<p>Requests go from the user's browser to your own API, with that user's login. The voice server never calls your API, so people can only do what they could do already.</p>
+<p>The sample app in <code>examples/config-app</code> works this way: run the voice server and open <code>/library/</code>.</p>
+<h2 id="start-from-your-openapi-file">Start from your OpenAPI file</h2>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>.\.venv\Scripts\python.exe -m airhail_core import openapi.json --list</code></pre></div>
+<p><code>--list</code> only shows what would be taken. Without it, <code>airhail.json</code> is written. JSON and Swagger 2 work as they are; YAML needs <code>pip install pyyaml</code>.</p>
+<ul><li><strong>GET requests</strong> become questions, or searches when they take a search text and return a list.</li><li><strong>Everything else is left out</strong> until you name it, and then always asks the user first:</li></ul>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>.\.venv\Scripts\python.exe -m airhail_core import openapi.json --include "GET *" --include "POST /orders" --exclude "/admin*"</code></pre></div>
+<ul><li>Endpoints for signing in, passwords, file uploads and lists of objects are skipped, and the reason is printed.</li><li>Run it again when your API changes: new endpoints are added, and your edits stay. An endpoint you deleted from the file comes back unless you <code>--exclude</code> it.</li></ul>
+<p>Then edit the file. OpenAPI knows nothing about your screens, and its names are for programmers. Give things the names your users say (<code>title</code>, <code>keywords</code>), add <code>screens</code>, and remove what nobody would ask for: a short list makes the language model faster and more exact.</p>
+<h2 id="check-and-try-it">Check and try it</h2>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>.\.venv\Scripts\python.exe -m airhail_core check airhail.json</code></pre></div>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>.\.venv\Scripts\python.exe -m airhail_core try airhail.json "available science books"</code></pre></div>
+<p><code>check</code> explains mistakes and exits with 1 if there are any, so it can run in CI. <code>try</code> shows what a sentence does at once, or that the language model would decide. For help while typing, add <code>"$schema": "https://your-voice-server/sdk/airhail.schema.json"</code> to the file.</p>
+<h2 id="the-file">The file</h2>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>{
+  "version": 1,
+  "app": { "name": "Lakeside Library", "description": "books, members and loans" },
+  "api": { "base": "/api", "headers": { "X-CSRF-Token": "{cookie:csrf}" } },
+  "screens": {
+    "books": {
+      "title": "Books", "path": "/books",
+      "params": {
+        "author": "string",
+        "shelf": { "type": "enum", "values": { "fiction": "FICTION", "science": "SCIENCE" } }
+      }
+    },
+    "member": { "title": "Member", "path": "/members/{number}", "params": { "number": "id" } }
+  },
+  "search": {
+    "member": { "request": { "path": "members" }, "param": "search",
+                "title": "{name}", "screen": "member", "params": { "number": "{id}" } }
+  },
+  "queries": {
+    "loanStats": { "title": "Loan numbers", "request": { "path": "loans/stats" },
+                   "say": "{active} books are on loan, {overdue} overdue." }
+  },
+  "actions": {
+    "returnBook": { "title": "Return a book", "params": { "loanId": "id" },
+                    "request": { "method": "DELETE", "path": "loans/{loanId}" }, "say": "{book} is back." }
+  }
+}</code></pre></div>
+<div class="scroll"><table><thead><tr><th scope="col">Setting</th><th scope="col">Meaning</th></tr></thead><tbody><tr><td data-l="Setting"><code>routing</code></td><td data-l="Meaning"><code>page</code> (default) loads a screen's address. <code>history</code> changes it for a client-side router; if yours doesn't notice, pass <code>navigate</code> to <code>init</code></td></tr><tr><td data-l="Setting"><code>api.base</code></td><td data-l="Meaning">requests can't leave this address</td></tr><tr><td data-l="Setting"><code>api.headers</code></td><td data-l="Meaning">values can come from the page: <code>{meta:name}</code>, <code>{cookie:name}</code>, <code>{localStorage:name}</code>, <code>{sessionStorage:name}</code></td></tr><tr><td data-l="Setting"><code>path</code></td><td data-l="Meaning"><code>{name}</code> is filled from the params; a screen's or GET's other params go after the <code>?</code>, the rest into the JSON body</td></tr><tr><td data-l="Setting"><code>params</code></td><td data-l="Meaning">a type, or an object with <code>description</code>, <code>required</code>, <code>enum</code>, and the five settings below</td></tr><tr><td data-l="Setting"><code>values</code></td><td data-l="Meaning">what people say, and your app's code for it</td></tr><tr><td data-l="Setting"><code>as</code></td><td data-l="Meaning">your app's name for it; <code>"customer.id"</code> goes inside <code>customer</code></td></tr><tr><td data-l="Setting"><code>in</code></td><td data-l="Meaning"><code>path</code>, <code>query</code> or <code>body</code>, if the usual place is wrong</td></tr><tr><td data-l="Setting"><code>of</code></td><td data-l="Meaning">what an id belongs to, such as <code>"member"</code>, so the question before a change can show its name; not needed for names like <code>memberId</code></td></tr><tr><td data-l="Setting"><code>send</code></td><td data-l="Meaning"><code>"number"</code> for ids your API wants as numbers</td></tr><tr><td data-l="Setting"><code>items</code>, <code>pick</code></td><td data-l="Meaning">where the list or the answer is in the response, such as <code>data.items</code></td></tr><tr><td data-l="Setting"><code>say</code></td><td data-l="Meaning">the answer, filled from the response. Without it, the language model reads the data and words it</td></tr><tr><td data-l="Setting"><code>tasks</code></td><td data-l="Meaning">like actions, for slow requests; <code>url</code> links to the result, such as <code>/reports/{id}.pdf</code></td></tr><tr><td data-l="Setting"><code>readOnly</code></td><td data-l="Meaning">for a POST that changes nothing, such as a search. It skips the question to the user, so be sure</td></tr><tr><td data-l="Setting"><code>filters</code></td><td data-l="Meaning">the checked list from <code>pg.learned()</code></td></tr></tbody></table></div>
+<p>The script tag also takes <code>data-server</code>, <code>data-listen</code>, <code>data-lang</code>, <code>data-stt</code>, <code>data-user</code>, and <code>data-token</code> (an address on your site that returns a sign-in token). The client is then <code>AirHail.instance</code>. With <code>AirHail.init({ ..., config: "/airhail.json" })</code>, whatever you register or pass in JavaScript wins over the file, and <code>headers: async () =&gt; ({ ... })</code> can supply a login token that lives in memory.</p>
+<h2 id="good-to-know">Good to know</h2>
+<ul><li><strong>Anyone can read this file.</strong> Never put keys in it. <code>check</code> refuses the obvious ones.</li><li>What a question returns goes to your language model, unless it is answered at once by <code>say</code>. Values named like secrets (passwords, PINs, tokens) are removed first. Remove other private fields with <code>pick</code>, or leave the question out.</li><li>The file must come from your own site, and a request may take up to 20 seconds.</li><li>If the file can't be used, the reason is in the browser's console and the rest of AirHail still works.</li></ul>
+<div class="turn"><a href="integration-guide.html" class="prev"><small>Previous</small>Integration guide</a><a href="extension.html" class="next"><small>Next</small>Browser extension</a></div>
+</main>
+<nav class="toc" aria-label="On this page"><b>On this page</b><a href="#start-from-your-openapi-file">Start from your OpenAPI file</a><a href="#check-and-try-it">Check and try it</a><a href="#the-file">The file</a><a href="#good-to-know">Good to know</a></nav>
+</div>
+<script src="../assets/search-index.js"></script><script src="../assets/docs.js"></script>
+</body></html>

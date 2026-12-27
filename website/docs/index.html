@@ -1,0 +1,58 @@
+<!doctype html>
+<!-- Made by website/build.py from the Markdown files. Edit those. -->
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quick start - AirHail docs</title>
+<link rel="icon" href="../assets/icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700&family=JetBrains+Mono:wght@400;600&family=Unbounded:wght@400..700&display=swap">
+<link rel="stylesheet" href="../assets/site.css"><link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body class="docs">
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><a class="logo" href="../index.html"><svg viewBox="0 0 40 28" aria-hidden="true"><path d="M2 15C8 2 32 2 38 15c-5-4-8-4-12-2-4-2-8-2-12 0-4-2-7-2-12 2Z"/><path class="l" d="M4 15 20 27 36 15M14 13l6 14 6-14"/></svg>AirHail</a>
+<div class="find"><label class="sr" for="q">Search the docs</label><input id="q" type="search" placeholder="Search the docs" autocomplete="off"><div id="hits" hidden></div></div>
+<nav aria-label="Main"><a href="../index.html#demo">Demo</a></nav></header>
+<div class="shell">
+<nav class="side" aria-label="Documentation"><a href="index.html" aria-current=page>Quick start</a><a href="integration-guide.html">Integration guide</a><a href="config-file.html">Describe your app in a file</a><a href="extension.html">Browser extension</a><a href="architecture.html">Architecture</a><a href="protocol.html">Protocol</a><a href="security.html">Security</a></nav>
+<main id="main">
+<h1 id="quick-start">Quick start</h1>
+<p>Run the voice server on your own computer, try the sample app, then add AirHail to a page of your own. It takes about ten minutes.</p>
+<h2 id="run-it">Run it</h2>
+<p>You need Python 3.11 or newer, on Windows, macOS or Linux. In the project's folder:</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[server]"
+Copy-Item .env.example .env</code></pre></div>
+<p>On macOS and Linux, the program is <code>.venv/bin/python</code>, and <code>cp</code> copies the file.</p>
+<p>Put a Gemini key (<a href="https://aistudio.google.com/apikey">Google gives free ones</a>) in <code>.env</code> as <code>GEMINI_API_KEY=...</code>. Without a key, instant commands still work; only the harder ones need it. To never use a model, start the server with <code>--no-llm</code>.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>.\.venv\Scripts\python.exe -m airhail_server</code></pre></div>
+<p>The first start downloads the speech model, about 150 MB.</p>
+<h2 id="try-the-sample-app">Try the sample app</h2>
+<p>Open <code>http://127.0.0.1:8780/demo/</code>. It's an accounting app with invented data.</p>
+<ul><li><strong>Ctrl+K</strong> to type, the mic button or <strong>Ctrl+Shift+Space</strong> to talk, <strong>Esc</strong> to stop.</li><li>Say "unpaid purchase invoices from Apex Traders", "find invoice 1042" or "what were total sales this month".</li><li>Success rate and speed are at <code>http://127.0.0.1:8780/admin</code>. The server prints the password.</li></ul>
+<h2 id="build-your-snippet">Build your snippet</h2>
+<p>Fill this in and paste the result before <code>&lt;/body&gt;</code>. The key <code>pk_local_dev</code> works only for pages on your own computer.</p>
+<div class="builder">
+<form id="make" autocomplete="off"><label>Your app's name<input id="m-app" value="Acme Books" maxlength="60"></label>
+<label>Listening<select id="m-listen"><option value="push">Push to talk</option><option value="after-task">Hands-free</option><option value="always">Wake word</option></select></label>
+<label id="m-wakebox" hidden>Wake word<input id="m-wake" value="Hey Acme" maxlength="40"></label>
+<fieldset><legend>Screens people open most</legend><div id="m-screens"></div><button type="button" class="btn small ghost" id="m-add">Add a screen</button></fieldset></form>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code id="m-out"></code></pre></div></div>
+<p>Reload your page and press <strong>Ctrl+K</strong>. Links in your menus work already, also those you didn't describe.</p>
+<h2 id="say-what-your-app-can-do">Say what your app can do</h2>
+<div class="scroll"><table><thead><tr><th scope="col">You describe</th><th scope="col">People say</th><th scope="col">Section</th></tr></thead><tbody><tr><td data-l="You describe">a screen and its filters</td><td data-l="People say">"overdue invoices from Ravi Sharma"</td><td data-l="Section"><a href="integration-guide.html#2-screens">Screens</a></td></tr><tr><td data-l="You describe">a search</td><td data-l="People say">"find invoice 1042"</td><td data-l="Section"><a href="integration-guide.html#3-search">Search</a></td></tr><tr><td data-l="You describe">a question</td><td data-l="People say">"what were total sales this month"</td><td data-l="Section"><a href="integration-guide.html#4-questions-queries">Questions</a></td></tr><tr><td data-l="You describe">an action</td><td data-l="People say">"create a purchase order for 50 reams"</td><td data-l="Section"><a href="integration-guide.html#5-actions">Actions</a></td></tr><tr><td data-l="You describe">a slow job</td><td data-l="People say">"generate the GST report"</td><td data-l="Section"><a href="integration-guide.html#6-background-tasks">Background tasks</a></td></tr></tbody></table></div>
+<p>If your app has an OpenAPI description, <a href="config-file.html">import it</a> and skip the JavaScript.</p>
+<h2 id="choose-how-it-listens">Choose how it listens</h2>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>AirHail.init({ server, key, listen: "always", wakeWord: ["Hey Acme"] });</code></pre></div>
+<p><code>"push"</code> is the default. <code>"after-task"</code> listens again after each spoken command. <code>"always"</code> hears everything but does nothing until a sentence starts with the wake word. For Hindi and Hinglish speech set <code>AIRHAIL_STT=gemini</code> in <code>.env</code>: recordings then go to Google, so tell your users.</p>
+<h2 id="go-live">Go live</h2>
+<ol><li>Make a key and a secret for your app: <code>python -m airhail_server --new-key "Your app"</code>.</li><li>Put HTTPS in front of the voice server. Browsers allow the microphone only on secure pages.</li><li>Let your backend <a href="integration-guide.html#9-sign-in-tokens">sign a token</a> for each signed-in user.</li><li>Read <a href="security.html#what-the-operator-must-do">what you must take care of</a>.</li><li>Let a few real users try it, and watch the <a href="integration-guide.html#admin-dashboard">admin dashboard</a> for commands that fail.</li></ol>
+<h2 id="if-something-doesnt-work">If something doesn't work</h2>
+<div class="scroll"><table><thead><tr><th scope="col">What you see</th><th scope="col">Try this</th></tr></thead><tbody><tr><td data-l="What you see">"This page isn't allowed to use the voice server"</td><td data-l="Try this">add your page's address to the key in <code>AIRHAIL_SERVER_KEYS</code></td></tr><tr><td data-l="What you see">The microphone can't be used</td><td data-l="Try this">the page must be on <code>https://</code> or <code>localhost</code>, and allowed in the browser</td></tr><tr><td data-l="What you see">A public website can't reach the server on your computer</td><td data-l="Try this">browsers block that or ask first; test with a page on <code>localhost</code>, or put the voice server on <code>https://</code></td></tr><tr><td data-l="What you see">Words are misheard</td><td data-l="Try this">open <code>http://127.0.0.1:8780/voice-check</code> and compare the speech models; pass the names people say as <code>vocabulary</code></td></tr><tr><td data-l="What you see">"Did you say ...?" appears often</td><td data-l="Try this">the sound is unclear: check the microphone, or use a better speech model</td></tr><tr><td data-l="What you see">Harder commands fail or are slow</td><td data-l="Try this">check the model key; the free plan has limits per minute</td></tr></tbody></table></div>
+<div class="turn"><a href="integration-guide.html" class="next"><small>Next</small>Integration guide</a></div>
+</main>
+<nav class="toc" aria-label="On this page"><b>On this page</b><a href="#run-it">Run it</a><a href="#try-the-sample-app">Try the sample app</a><a href="#build-your-snippet">Build your snippet</a><a href="#say-what-your-app-can-do">Say what your app can do</a><a href="#choose-how-it-listens">Choose how it listens</a><a href="#go-live">Go live</a><a href="#if-something-doesnt-work">If something doesn&#x27;t work</a></nav>
+</div>
+<script src="../assets/search-index.js"></script><script src="../assets/docs.js"></script>
+</body></html>

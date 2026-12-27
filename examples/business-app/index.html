@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Acme Books</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">Acme Books <span>sample app</span></div>
+    <div class="stats" data-pg-ignore>
+      <span>Your clicks: <b id="clicks">0</b></span>
+      <span>Clicks saved by voice: <b id="saved">0</b></span>
+    </div>
+  </header>
+  <div class="layout">
+    <nav class="sidebar" aria-label="Main menu">
+      <a href="#/dashboard">Dashboard</a>
+      <div class="group" data-pg-group="Sales"><button class="group-head" type="button">Sales</button>
+        <div class="group-links"><a href="#/sales/invoices">Invoices</a><a href="#/sales/customers">Customers</a></div></div>
+      <div class="group" data-pg-group="Purchases"><button class="group-head" type="button">Purchases</button>
+        <div class="group-links"><a href="#/purchases/invoices">Invoices</a><a href="#/purchases/suppliers">Suppliers</a>
+          <a href="#/purchases/orders">Purchase orders</a></div></div>
+      <div class="group" data-pg-group="Inventory"><button class="group-head" type="button">Inventory</button>
+        <div class="group-links"><a href="#/inventory/products">Products</a><a href="#/inventory/stock">Stock levels</a></div></div>
+      <div class="group" data-pg-group="Reports"><button class="group-head" type="button">Reports</button>
+        <div class="group-links"><a href="#/reports/gst">GST summary</a><a href="#/reports/center">Report center</a></div></div>
+      <div class="group" data-pg-group="Settings"><button class="group-head" type="button">Settings</button>
+        <div class="group-links"><a href="#/settings/users">Users</a><a href="#/settings/company">Company profile</a></div></div>
+    </nav>
+    <main id="view"></main>
+  </div>
+
+  <!-- The app itself: knows nothing about AirHail. -->
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+
+  <!-- Adding voice: the SDK (served by the AirHail server) and ~150 lines of setup. -->
+  <script src="/sdk/airhail.js"></script>
+  <script src="airhail-setup.js"></script>
+</body>
+</html>

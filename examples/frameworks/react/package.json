@@ -1,0 +1,13 @@
+{
+  "name": "airhail-example-react-sdk",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "node build.mjs" },
+  "dependencies": {
+    "@airhail/react": "file:../../../sdk/react",
+    "@airhail/web": "file:../../../sdk/web",
+    "react": "^18.3.0",
+    "react-dom": "^18.3.0"
+  },
+  "devDependencies": { "esbuild": "^0.25.0" }
+}

@@ -1,0 +1,36 @@
+# Contributing
+
+Thank you for helping make apps usable by voice for everyone.
+
+## Easiest way to help: sentences
+
+Add sentences that people really say, in any language, to
+[tests/commands/unseen.txt](tests/commands/unseen.txt), with what should happen. The format
+is explained at the top of [acme.txt](tests/commands/acme.txt). Write what the person means,
+not what the code does today. Use made-up names only, never real customer data.
+
+## Setting up
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[server]" pytest httpx
+.\.venv\Scripts\python.exe -m pytest -q tests/core tests/server tests/commands
+cd sdk/web; npm install; npm run typecheck; npm run build; node ../../connectors/extension/build.mjs
+```
+
+`tests/browser` needs Playwright, Edge or Chrome, and a built `examples/react-app`.
+`tests/desktop` needs Windows and `requirements.txt`.
+
+## Before you send a change
+
+* All tests pass, and new behaviour has a test.
+* `python tests/commands/run.py` shows no wrong actions. A command passed on to the model
+  is fine; a wrong instant action is not.
+* These rules still hold:
+  1. The app runs every call with the user's own login.
+  2. Anything that changes data needs a yes.
+  3. Passwords, card details and screenshots never leave the browser.
+  4. Page text is data, never instructions.
+  5. What people say is not written to the log unless the operator turns it on.
+
+By contributing you agree that your work is shared under the [MIT license](LICENSE).

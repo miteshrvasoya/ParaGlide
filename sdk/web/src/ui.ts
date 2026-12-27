@@ -1,0 +1,308 @@
+/** The built-in mic button and command panel, isolated from the app's styles. */
+
+import { WIDGET_ATTR } from "./dom";
+import type { ListenMode, SearchResult, State, TaskResult } from "./types";
+
+const MIC = `<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg>`;
+
+const CSS = (accent: string) => `
+:host { all: initial; }
+* { box-sizing: border-box; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.wrap { position: fixed; bottom: 20px; z-index: 2147483647; display: flex; flex-direction: column; gap: 10px; }
+.wrap.right { right: 20px; align-items: flex-end; } .wrap.left { left: 20px; align-items: flex-start; }
+.fab { width: 56px; height: 56px; border-radius: 50%; border: none; cursor: pointer; color: #fff;
+  background: ${accent}; box-shadow: 0 6px 20px rgba(0,0,0,.25); display: grid; place-items: center;
+  position: relative; transition: transform .15s, background .2s; }
+.fab:hover { transform: scale(1.06); }
+.fab .ring { position: absolute; inset: -6px; border-radius: 50%; border: 3px solid transparent; transition: border-color .1s, inset .08s; pointer-events: none; }
+.fab.listening { background: #dc2626; } .fab.listening .ring { border-color: rgba(220,38,38,.45); }
+.fab.standby { background: #7c3aed; } .fab.thinking { background: #2563eb; }
+.fab.thinking::after { content: ""; position: absolute; inset: -4px; border-radius: 50%; border: 3px solid transparent; border-top-color: #93c5fd; animation: spin .8s linear infinite; }
+.fab.offline { background: #6b7280; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.panel { width: 380px; max-width: calc(100vw - 40px); background: #fff; color: #111827; border-radius: 14px;
+  box-shadow: 0 12px 40px rgba(0,0,0,.22); overflow: hidden; display: none; border: 1px solid #e5e7eb; }
+.panel.open { display: block; }
+.head { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; background: #f9fafb; border-bottom: 1px solid #eef0f3; font-size: 13px; }
+.head b { font-size: 14px; } .head select { font-size: 12px; border: 1px solid #d1d5db; border-radius: 6px; padding: 2px 4px; background: #fff; }
+.status { padding: 8px 14px; font-size: 13px; color: #4b5563; min-height: 34px; display: flex; gap: 8px; align-items: center; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: #9ca3af; flex: none; }
+.dot.listening { background: #dc2626; animation: pulse 1s infinite; } .dot.thinking { background: #2563eb; animation: pulse .7s infinite; }
+.dot.standby { background: #7c3aed; } .dot.idle { background: #10b981; } .dot.offline { background: #6b7280; }
+@keyframes pulse { 50% { opacity: .3; } }
+.wake { display: flex; gap: 8px; align-items: center; padding: 0 14px 8px; font-size: 12px; color: #4b5563; } .wake[hidden] { display: none; }
+.wake input { flex: 1; min-width: 0; font-size: 13px; border: 1px solid #d1d5db; border-radius: 6px; padding: 4px 8px; }
+.log { max-height: 220px; overflow-y: auto; padding: 0 14px; font-size: 13px; }
+.msg { margin: 6px 0; line-height: 1.35; } .msg.you { color: #374151; } .msg.you::before { content: "You: "; color: #9ca3af; }
+.msg.bot { color: #111827; } .msg.bot::before { content: "→ "; color: ${accent}; font-weight: 700; } .msg.bad { color: #b91c1c; }
+.msg .meta { color: #9ca3af; font-size: 11px; margin-left: 4px; }
+.examples { padding: 4px 14px 8px; display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { font-size: 12px; border: 1px solid #e5e7eb; background: #f9fafb; border-radius: 999px; padding: 4px 10px; cursor: pointer; color: #374151; }
+.chip:hover { border-color: ${accent}; color: ${accent}; }
+.box { margin: 8px 14px; padding: 10px; border-radius: 10px; background: #fffbeb; border: 1px solid #fde68a; font-size: 13px; }
+.box.results { background: #f8fafc; border-color: #e2e8f0; }
+.box .q { margin-bottom: 8px; font-weight: 600; }
+.box button { margin-right: 6px; margin-top: 4px; }
+.btn { border: none; border-radius: 8px; padding: 6px 12px; font-size: 13px; cursor: pointer; background: ${accent}; color: #fff; }
+.btn.ghost { background: #e5e7eb; color: #111827; }
+.item { display: block; width: 100%; text-align: left; border: 1px solid #e5e7eb; background: #fff; border-radius: 8px; padding: 6px 8px; margin: 4px 0; cursor: pointer; font-size: 13px; }
+.item:hover { border-color: ${accent}; } .item small { color: #6b7280; display: block; }
+.row { display: flex; gap: 6px; padding: 10px 14px 12px; border-top: 1px solid #eef0f3; }
+.row input { flex: 1; border: 1px solid #d1d5db; border-radius: 8px; padding: 8px 10px; font-size: 14px; outline: none; }
+.row input:focus { border-color: ${accent}; box-shadow: 0 0 0 3px rgba(37,99,235,.12); }
+.row .mic { width: 38px; padding: 0; display: grid; place-items: center; }
+.row .mic.on { background: #dc2626; }
+.tasks { padding: 0 14px 6px; font-size: 12px; }
+.task { display: flex; justify-content: space-between; gap: 8px; padding: 6px 8px; border-radius: 8px; background: #f0f9ff; margin: 4px 0; border: 1px solid #e0f2fe; }
+.task.done { background: #f0fdf4; border-color: #dcfce7; } .task.failed { background: #fef2f2; border-color: #fee2e2; }
+.task a { color: ${accent}; }
+.toasts { display: flex; flex-direction: column; gap: 6px; align-items: inherit; }
+.toast { background: #111827; color: #fff; font-size: 13px; padding: 8px 12px; border-radius: 10px; max-width: 340px; box-shadow: 0 6px 20px rgba(0,0,0,.2); }
+.toast a { color: #93c5fd; }
+.hint { font-size: 11px; color: #9ca3af; padding: 0 14px 8px; }
+`;
+
+export interface WidgetHandlers {
+  submit: (text: string) => void;
+  mic: () => void;
+  mode: (m: ListenMode) => void;
+  wake: (words: string) => void;
+  pick: (item: SearchResult) => void;
+}
+
+const STATUS: Record<State, string> = {
+  connecting: "Connecting...", idle: "Ready", listening: "Listening...", standby: "Waiting for your wake word",
+  thinking: "Working...", offline: "Offline - retrying",
+};
+
+export class Widget {
+  private host: HTMLElement;
+  private root: ShadowRoot;
+  private $ = (sel: string) => this.root.querySelector(sel) as HTMLElement;
+  private confirmResolve?: (yes: boolean) => void;
+
+  constructor(private opts: { appName: string; position: "bottom-right" | "bottom-left"; accent: string;
+    examples: string[]; mode: ListenMode; voice: boolean; shortcutHint: string; guarded?: boolean;
+    always: boolean; /** wake words people may change */ wake?: string },
+  private on: WidgetHandlers) {
+    this.host = document.createElement("div");
+    this.host.setAttribute(WIDGET_ATTR, "panel");       // the highlight box has the bare attribute
+    this.root = this.host.attachShadow({ mode: opts.guarded ? "closed" : "open" });
+    const side = opts.position === "bottom-left" ? "left" : "right";
+    this.root.innerHTML = `<style>${CSS(opts.accent)}</style>
+      <div class="wrap ${side}">
+        <div class="toasts"></div>
+        <div class="panel" role="dialog" aria-label="Voice commands">
+          <div class="head"><b></b>
+            <select class="mode" aria-label="Listening mode" ${opts.voice ? "" : "hidden"}>
+              <option value="push">Push to talk</option>
+              <option value="after-task">Hands-free</option>
+              ${opts.always ? '<option value="always">Always listening</option>' : ""}
+            </select></div>
+          <div class="status"><span class="dot"></span><span class="text">Connecting...</span></div>
+          <label class="wake" hidden>Wake words <input type="text" maxlength="200" placeholder="Hey Acme"></label>
+          <div class="log" aria-live="polite"></div>
+          <div class="examples"></div>
+          <div class="slot"></div>
+          <div class="tasks"></div>
+          <div class="row">
+            <input type="text" placeholder="Ask or tell me what to open..." aria-label="Command">
+            <button class="btn send" title="Run">Go</button>
+            <button class="btn mic" title="Speak" ${opts.voice ? "" : "hidden"}>${MIC}</button>
+          </div>
+          <div class="hint"></div>
+        </div>
+        <button class="fab" title="Voice commands" aria-label="Voice commands">${MIC}<span class="ring"></span></button>
+      </div>`;
+    this.$(".head b").textContent = opts.appName;
+    (this.$(".mode") as HTMLSelectElement).value = opts.mode;
+    this.$(".hint").textContent = opts.shortcutHint;
+    const wake = this.$(".wake input") as HTMLInputElement;
+    this.setWake(opts.wake || "");
+    this.setMode(opts.mode);
+    wake.onchange = () => this.on.wake(wake.value);
+    wake.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") wake.blur(); });
+    const ex = this.$(".examples");
+    for (const e of opts.examples.slice(0, 4)) {
+      const c = document.createElement("button");
+      c.className = "chip";
+      c.textContent = e;
+      c.onclick = () => this.on.submit(e);
+      ex.appendChild(c);
+    }
+    const input = this.$(".row input") as HTMLInputElement;
+    const send = () => {
+      const t = input.value.trim();
+      if (t) { input.value = ""; this.on.submit(t); }
+    };
+    input.addEventListener("keydown", (e) => {
+      e.stopPropagation();                       // the app's own shortcuts stay out of it
+      if (e.key === "Enter") send();
+      if (e.key === "Escape") this.close();
+    });
+    this.$(".send").onclick = send;
+    this.$(".row .mic").onclick = () => this.on.mic();
+    this.$(".fab").onclick = () => {
+      if (opts.voice) this.on.mic();
+      this.open();
+    };
+    this.$(".fab").addEventListener("contextmenu", (e) => { e.preventDefault(); this.toggle(); });
+    (this.$(".mode") as HTMLSelectElement).onchange = (e) =>
+      this.on.mode((e.target as HTMLSelectElement).value as ListenMode);
+    document.body.appendChild(this.host);
+  }
+
+  open(): void { this.$(".panel").classList.add("open"); }
+  close(): void { this.$(".panel").classList.remove("open"); }
+  toggle(): void { this.$(".panel").classList.toggle("open"); }
+  get isOpen(): boolean { return this.$(".panel").classList.contains("open"); }
+  /** Open, and the person is typing in it. */
+  get inUse(): boolean { return this.isOpen && this.root.activeElement === this.$(".row input"); }
+  focusInput(): void { this.open(); (this.$(".row input") as HTMLInputElement).focus(); }
+  setMode(m: ListenMode): void {
+    (this.$(".mode") as HTMLSelectElement).value = m;
+    this.$(".wake").hidden = m !== "always" || this.opts.wake === undefined;
+  }
+  setWake(words: string): void { (this.$(".wake input") as HTMLInputElement).value = words; }
+
+  setState(state: State, detail?: string): void {
+    const fab = this.$(".fab");
+    fab.className = "fab " + state;
+    this.$(".dot").className = "dot " + state;
+    this.$(".status .text").textContent = detail || STATUS[state];
+    this.$(".row .mic").classList.toggle("on", state === "listening");
+  }
+
+  setLevel(level: number): void {
+    const ring = this.$(".fab .ring");
+    ring.style.inset = `${-6 - Math.round(level * 10)}px`;
+  }
+
+  setStatus(text: string): void { this.$(".status .text").textContent = text; }
+
+  private addMsg(cls: string, text: string, meta?: string): void {
+    const log = this.$(".log");
+    const d = document.createElement("div");
+    d.className = "msg " + cls;
+    d.textContent = text;
+    if (meta) {
+      const m = document.createElement("span");
+      m.className = "meta";
+      m.textContent = meta;
+      d.appendChild(m);
+    }
+    log.appendChild(d);
+    while (log.children.length > 12) log.firstElementChild?.remove();
+    log.scrollTop = log.scrollHeight;
+    this.$(".examples").style.display = "none";
+  }
+
+  addUser(text: string): void { this.addMsg("you", text); }
+  addReply(text: string, ok = true, meta?: string): void { this.addMsg(ok ? "bot" : "bot bad", text, meta); }
+
+  private slot(el: HTMLElement | null): void {
+    const s = this.$(".slot");
+    s.innerHTML = "";
+    if (el) s.appendChild(el);
+  }
+
+  confirm(question: string): Promise<boolean> {
+    this.open();
+    const box = document.createElement("div");
+    box.className = "box";
+    box.innerHTML = `<div class="q"></div><button class="btn yes">Yes, do it</button><button class="btn ghost no">No</button>`;
+    (box.querySelector(".q") as HTMLElement).textContent = question;
+    this.slot(box);
+    return new Promise((resolve) => {
+      this.confirmResolve = (yes) => {
+        this.confirmResolve = undefined;
+        this.slot(null);
+        resolve(yes);
+      };
+      (box.querySelector(".yes") as HTMLElement).onclick = () => this.confirmResolve?.(true);
+      (box.querySelector(".no") as HTMLElement).onclick = () => this.confirmResolve?.(false);
+    });
+  }
+
+  get confirming(): boolean { return !!this.confirmResolve; }
+  answerConfirm(yes: boolean): void { this.confirmResolve?.(yes); }
+
+  showResults(title: string, items: SearchResult[]): void {
+    this.open();
+    const box = document.createElement("div");
+    box.className = "box results";
+    const q = document.createElement("div");
+    q.className = "q";
+    q.textContent = title;
+    box.appendChild(q);
+    for (const it of items.slice(0, 8)) {
+      const b = document.createElement("button");
+      b.className = "item";
+      b.textContent = it.title;
+      if (it.subtitle) {
+        const s = document.createElement("small");
+        s.textContent = it.subtitle;
+        b.appendChild(s);
+      }
+      b.onclick = () => { this.slot(null); this.on.pick(it); };
+      box.appendChild(b);
+    }
+    this.slot(box);
+  }
+
+  /** Put text in the box, for the person to correct. */
+  suggest(text: string): void {
+    this.focusInput();
+    const box = this.$(".row input") as HTMLInputElement;
+    box.value = text;
+    box.select();
+  }
+  clearSlot(): void { this.slot(null); }
+
+  taskStart(id: string, title: string): void {
+    const d = document.createElement("div");
+    d.className = "task";
+    d.dataset.id = id;
+    d.innerHTML = `<span class="t"></span><span class="s">Working...</span>`;
+    (d.querySelector(".t") as HTMLElement).textContent = title;
+    this.$(".tasks").prepend(d);
+  }
+
+  taskProgress(id: string, text: string): void {
+    const s = this.root.querySelector(`.task[data-id="${id}"] .s`);
+    if (s) s.textContent = text;
+  }
+
+  taskDone(id: string, ok: boolean, result?: TaskResult | void, error?: string): void {
+    const d = this.root.querySelector(`.task[data-id="${id}"]`) as HTMLElement | null;
+    if (!d) return;
+    d.classList.add(ok ? "done" : "failed");
+    const s = d.querySelector(".s") as HTMLElement;
+    s.textContent = ok ? "Ready" : `Failed: ${error || ""}`;
+    if (ok && result && result.url) {
+      const a = document.createElement("a");
+      a.href = result.url;
+      a.textContent = "Open";
+      if (result.filename) a.download = result.filename;
+      s.textContent = "";
+      s.appendChild(a);
+    }
+  }
+
+  toast(text: string, link?: { url: string; filename?: string }): void {
+    const t = document.createElement("div");
+    t.className = "toast";
+    t.textContent = text + " ";
+    if (link) {
+      const a = document.createElement("a");
+      a.href = link.url;
+      a.textContent = "Open";
+      if (link.filename) a.download = link.filename;
+      t.appendChild(a);
+    }
+    this.$(".toasts").appendChild(t);
+    setTimeout(() => t.remove(), 7000);
+  }
+
+  destroy(): void { this.host.remove(); }
+}

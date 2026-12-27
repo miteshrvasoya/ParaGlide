@@ -1,0 +1,16 @@
+{
+  "name": "@airhail/angular",
+  "version": "0.2.0",
+  "description": "AirHail voice control for Angular apps (16+): provideAirHail() and injection-context helpers to register screens, questions and actions.",
+  "license": "MIT",
+  "type": "module",
+  "main": "dist/index.js",
+  "module": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
+  "sideEffects": false,
+  "files": ["dist", "README.md"],
+  "scripts": { "build": "node build.mjs", "typecheck": "tsc --noEmit" },
+  "peerDependencies": { "@airhail/web": "^0.2.0", "@angular/core": ">=16" },
+  "devDependencies": { "@airhail/web": "file:../web", "@angular/core": "^19.0.0", "esbuild": "^0.25.0", "rxjs": "^7.8.0", "tslib": "^2.6.0", "typescript": "^5.6.0", "zone.js": "^0.15.0" }
+}

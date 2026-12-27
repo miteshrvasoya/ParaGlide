@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TradeFolio (pilot mock)</title>
+  <link rel="stylesheet" href="../_kit/kit.css">
+</head>
+<body>
+  <div class="mocknote">Pilot mock: a stand-in for a retail stock broking app such as Groww. Fictional companies and prices. Nothing here can place a trade or move money.</div>
+  <header class="top">
+    <div class="brand">TradeFolio <span>pilot mock</span></div>
+    <div class="stats" data-pg-ignore>
+      <span>Your clicks: <b id="clicks">0</b></span>
+      <span>Clicks saved by voice: <b id="saved">0</b></span>
+    </div>
+  </header>
+  <div class="layout">
+    <nav class="sidebar" aria-label="Main menu">
+      <a href="#/explore">Explore</a>
+      <a href="#/holdings">Holdings</a>
+      <a href="#/positions">Positions</a>
+      <a href="#/orders">Orders</a>
+      <a href="#/watchlist">Watchlist</a>
+      <a href="#/sips">SIPs</a>
+      <a href="#/funds">Funds</a>
+      <a href="#/statements">Statements</a>
+      <a href="#/profile">Profile</a>
+    </nav>
+    <main id="view"></main>
+  </div>
+  <script src="../_kit/kit.js"></script>
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+  <script src="/sdk/airhail.js"></script>
+  <script src="airhail-setup.js"></script>
+</body>
+</html>

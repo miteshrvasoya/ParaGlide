@@ -1,0 +1,12 @@
+# Desktop agent (connectors/desktop). The voice server installs with: pip install -e ".[server]"
+requests>=2.31
+mss>=9.0
+Pillow>=10.0
+pyautogui>=0.9.54
+pyperclip>=1.8
+pynput>=1.7
+uiautomation>=2.0.20
+python-dotenv>=1.0
+playwright        # browser control (uses your installed Edge or Chrome)
+google-genai>=3.0.0  # live mode (Gemini Live API)
+pystray>=0.19        # tray mode

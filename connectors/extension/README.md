@@ -1,0 +1,88 @@
+# AirHail browser extension
+
+Use AirHail on websites whose code you can't change, in Edge or Chrome 116 and later. It is
+off everywhere until you switch it on for a site.
+
+## Install
+
+1. Build it, once and after each update (the SDK's packages must be installed first, with
+   `npm install` in `sdk/web`):
+
+   ```powershell
+   node connectors/extension/build.mjs
+   ```
+2. Open `edge://extensions` (or `chrome://extensions`) and turn on **Developer mode**.
+3. Choose **Load unpacked** and pick the folder `connectors/extension/dist`.
+4. Start the voice server on this computer:
+
+   ```powershell
+   .\.venv\Scripts\python.exe -m airhail_server
+   ```
+
+## Use
+
+Open a site, click the AirHail button in the toolbar (it may be behind the puzzle piece) and
+choose **Switch on for this site**. The browser asks you to confirm.
+
+* **Alt+K** to type, **Alt+L** to talk, **Esc** to stop.
+* The first time you talk, a AirHail tab opens to allow the microphone.
+* Anything that seems to change data asks first.
+
+For a site to practise on, without any AirHail code, run
+`.\.venv\Scripts\python.exe examples\classic-app\app.py` and open http://127.0.0.1:8790/.
+
+## What it can see, and where that goes
+
+* On sites that are off: nothing. The browser itself enforces this.
+* On sites that are on, your voice server gets the site's menus when a page opens, and what is
+  on the page when you give a command. The server passes commands it can't match itself, with
+  the page's text, to its language model (Gemini, for example). **Don't switch it on for
+  sites whose content may not go there.** Password and card fields are never read, and
+  `data-pg-private` works as in the SDK.
+* The browser remembers the filters found on a site, including up to 30 choices per dropdown,
+  until you switch the site off.
+
+A site can't reach the connection, the microphone, what is remembered or the buttons in the
+panel. It can notice that AirHail is there, and that you are typing in the panel.
+
+## Wake word
+
+In the settings, tick **Always listen, and act only after a wake word** and type your wake words,
+such as `Hey RX, Hey Maya`. AirHail then waits on the sites that are on, and does nothing until
+a sentence starts with one of them: "Hey RX, open sales bills". Or say just "Hey RX", wait for
+"Listening...", and say the command within 8 seconds.
+
+* Everything said goes to your voice server, which writes it down only to look for the wake word.
+  With `AIRHAIL_STT=gemini`, only sentences that start with it go on to Google.
+* One tab listens at a time: the one you looked at last, also while you are elsewhere. Without
+  this setting, a tab you leave stops listening.
+* Anybody who says the wake word is obeyed. AirHail doesn't recognise whose voice it is.
+
+## Another voice server
+
+Set its address and key in the extension's settings. The address must be `https://`. The key
+must allow the extension's origin:
+
+```
+AIRHAIL_SERVER_KEYS=pk_team=chrome-extension://djfamfkmolpepfcjnmjbeangdmjhldgn
+```
+
+The extension can't sign users in yet, so such a key has no secret and the server needs
+`AIRHAIL_ALLOW_UNSIGNED=1`. Only do that on a network you trust: programs other than
+browsers can pretend to be the extension.
+
+## Limits
+
+* It can't see frames from other sites, the browser's own pages, or the extension stores.
+* On sites that already contain AirHail, it steps aside.
+
+## Parts
+
+| File | Runs in | Does |
+|---|---|---|
+| `src/background.ts` | the service worker | which sites are on, connections, memory |
+| `src/content.ts` | pages of sites that are on, apart from the page's scripts | the SDK: reads and operates the page |
+| `src/mic.ts` | a hidden page | records, for one tab at a time |
+| `src/popup.ts`, `src/options.ts` | the extension's own pages | the switch, the settings |
+
+The tests (`tests/browser/test_extension.py`) need Edge.

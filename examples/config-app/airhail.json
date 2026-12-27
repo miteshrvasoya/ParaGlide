@@ -1,0 +1,152 @@
+{
+  "$schema": "/sdk/airhail.schema.json",
+  "version": 1,
+  "app": {
+    "name": "Lakeside Library",
+    "description": "a small library: books, members and loans"
+  },
+  "examples": [
+    "Books by Amit",
+    "Find member Sofia",
+    "How many loans are overdue?",
+    "Lend Why Stars Hum to Ravi"
+  ],
+  "api": {
+    "base": "/library",
+    "headers": {
+      "X-CSRF-Token": "{cookie:library_csrf}"
+    }
+  },
+  "screens": {
+    "books": {
+      "title": "Books",
+      "path": "/library/books",
+      "params": {
+        "author": "string",
+        "shelf": {
+          "type": "enum",
+          "values": {
+            "fiction": "FICTION",
+            "science": "SCIENCE",
+            "children's": "CHILDRENS_BOOKS"
+          }
+        },
+        "available": "boolean"
+      }
+    },
+    "loans": {
+      "title": "Loans",
+      "keywords": [
+        "borrowed books"
+      ],
+      "path": "/library/loans"
+    },
+    "member": {
+      "title": "Member",
+      "path": "/library/members/{number}",
+      "params": {
+        "number": "id"
+      }
+    }
+  },
+  "search": {
+    "member": {
+      "request": {
+        "path": "api/members"
+      },
+      "param": "search",
+      "title": "{name}",
+      "keywords": [
+        "reader",
+        "borrower"
+      ],
+      "screen": "member",
+      "params": {
+        "number": "{id}"
+      }
+    }
+  },
+  "queries": {
+    "listBooks": {
+      "title": "Book list",
+      "params": {
+        "author": {
+          "type": "string"
+        },
+        "shelf": {
+          "type": "enum",
+          "values": {
+            "fiction": "FICTION",
+            "science": "SCIENCE",
+            "children's": "CHILDRENS_BOOKS"
+          }
+        },
+        "available": {
+          "type": "boolean"
+        }
+      },
+      "request": {
+        "path": "api/books"
+      },
+      "pick": "items",
+      "description": "Books with their ids, authors and whether they are available"
+    },
+    "loanStats": {
+      "title": "Loan numbers",
+      "request": {
+        "path": "api/loans/stats"
+      },
+      "keywords": [
+        "overdue loans",
+        "loan stats"
+      ],
+      "say": "{active} books are on loan, {overdue} overdue."
+    }
+  },
+  "actions": {
+    "lendBook": {
+      "title": "Lend a book",
+      "params": {
+        "bookId": {
+          "type": "id",
+          "required": true,
+          "as": "book_id",
+          "send": "number"
+        },
+        "memberId": {
+          "type": "id",
+          "required": true,
+          "as": "member.id",
+          "send": "number"
+        },
+        "due": {
+          "type": "date"
+        }
+      },
+      "request": {
+        "method": "POST",
+        "path": "api/loans"
+      },
+      "risk": "confirm",
+      "description": "Needs the ids: look up the book and the member first",
+      "say": "{book} is lent to {member} until {due}."
+    },
+    "returnBook": {
+      "title": "Return a book",
+      "params": {
+        "loanId": {
+          "type": "id",
+          "required": true,
+          "as": "loan_id",
+          "send": "number"
+        }
+      },
+      "request": {
+        "method": "DELETE",
+        "path": "api/loans/{loan_id}"
+      },
+      "risk": "confirm",
+      "say": "{book} is back."
+    }
+  }
+}

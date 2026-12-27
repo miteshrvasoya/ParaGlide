@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Pulse Projects</title>
+<style>
+body{margin:0;font:15px system-ui;background:#f6f7fb;color:#1c2333}#root{display:flex;min-height:100vh}
+aside{width:170px;background:#1c2333;padding:16px}aside a{display:block;color:#cfd6ea;padding:7px 0;text-decoration:none}aside a[aria-current]{color:#fff;font-weight:600}
+main{flex:1;padding:24px;max-width:900px}button,input{font:inherit;padding:6px 10px}.bar{display:flex;gap:12px;align-items:center;margin:12px 0}
+[role=tab][aria-selected=true]{background:#3457d5;color:#fff}.grid{background:#fff;border:1px solid #dde}.row{display:grid;grid-template-columns:90px 1fr 130px 110px 90px;padding:8px 10px;border-top:1px solid #eef;align-items:center}
+.head{font-weight:600}.open{cursor:pointer}[role=listbox]{position:absolute;background:#fff;border:1px solid #99a;list-style:none;margin:0;padding:4px;z-index:9;min-width:150px}[role=option]{padding:5px 8px;cursor:pointer}
+.shade{position:fixed;inset:0;background:#0007;display:grid;place-items:center}.box{background:#fff;padding:22px;border-radius:10px;width:380px;display:grid;gap:12px}
+[role=switch]{width:44px;height:24px;border-radius:12px;border:0;background:#aab}[role=switch][aria-checked=true]{background:#2a8f4f}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script src="/react/dist/app.js"></script>
+<script src="/sdk/airhail.js"></script>
+<script>window.pg = AirHail.init({ server: location.origin, key: "pk_local_dev", app: { name: "Pulse Projects" } });</script>
+</body>
+</html>

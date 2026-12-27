@@ -1,0 +1,118 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "airhail.json",
+  "description": "Describes an app to AirHail without JavaScript.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "version": { "enum": [1] },
+    "app": {
+      "type": "object", "additionalProperties": false, "required": ["name"],
+      "properties": { "name": { "type": "string" }, "description": { "type": "string", "description": "One line about what the app is for; it helps the language model." } }
+    },
+    "examples": { "$ref": "#/definitions/words", "description": "Sentences shown in the panel." },
+    "wakeWord": { "$ref": "#/definitions/words" },
+    "routing": { "enum": ["page", "history"], "description": "\"page\" loads a screen's address (default); \"history\" changes it for a client-side router." },
+    "api": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "base": { "type": "string", "description": "Where the app's API starts, such as \"/api\"." },
+        "headers": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Values can come from the page: \"{meta:csrf-token}\", \"{cookie:XSRF-TOKEN}\", \"{localStorage:token}\", \"{sessionStorage:token}\"." },
+        "credentials": { "enum": ["same-origin", "include", "omit"] }
+      }
+    },
+    "screens": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object", "additionalProperties": false, "required": ["path"],
+        "properties": {
+          "title": { "type": "string" }, "group": { "type": "string" }, "description": { "type": "string" },
+          "keywords": { "$ref": "#/definitions/words" }, "params": { "$ref": "#/definitions/params" },
+          "path": { "type": "string", "description": "The screen's address. {name} is filled from params; the other params go after the \"?\"." }
+        }
+      }
+    },
+    "search": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object", "additionalProperties": false, "required": ["request", "title"],
+        "properties": {
+          "description": { "type": "string" }, "keywords": { "$ref": "#/definitions/words" },
+          "request": { "$ref": "#/definitions/request" },
+          "param": { "type": "string", "description": "The request's name for the searched text (default \"q\")." },
+          "items": { "type": "string", "description": "Where the list is in the answer, such as \"data.items\"." },
+          "title": { "type": "string", "description": "Text for each result, such as \"{name}\"." },
+          "subtitle": { "type": "string" },
+          "screen": { "type": "string", "description": "The screen that opens for a result." },
+          "params": { "type": "object", "additionalProperties": { "type": "string" }, "description": "The screen's params, such as { \"id\": \"{id}\" }." }
+        }
+      }
+    },
+    "queries": { "type": "object", "additionalProperties": { "$ref": "#/definitions/query" } },
+    "actions": { "type": "object", "additionalProperties": { "$ref": "#/definitions/action" } },
+    "tasks": { "type": "object", "additionalProperties": { "$ref": "#/definitions/task" } },
+    "filters": { "type": "array", "items": { "type": "object" }, "description": "Checked filters, from pg.learned()." }
+  },
+  "definitions": {
+    "words": { "type": "array", "items": { "type": "string" } },
+    "request": {
+      "type": "object", "additionalProperties": false, "required": ["path"],
+      "properties": {
+        "method": { "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"] },
+        "path": { "type": "string", "description": "After api.base. {name} is filled from params." },
+        "readOnly": { "type": "boolean", "description": "Only for a POST that changes nothing, such as a search." }
+      }
+    },
+    "params": {
+      "type": "object",
+      "additionalProperties": {
+        "anyOf": [
+          { "enum": ["string", "number", "date", "enum", "boolean", "id"] },
+          {
+            "type": "object", "additionalProperties": false, "required": ["type"],
+            "properties": {
+              "type": { "enum": ["string", "number", "date", "enum", "boolean", "id"] },
+              "description": { "type": "string" },
+              "enum": { "$ref": "#/definitions/words" },
+              "values": { "type": "object", "additionalProperties": { "type": ["string", "number", "boolean"] }, "description": "The app's code for each choice: { \"Unpaid\": \"0\" }." },
+              "required": { "type": "boolean" },
+              "as": { "type": "string", "description": "The app's name for it; \"customer.id\" goes inside \"customer\"." },
+              "of": { "type": "string", "description": "What an id belongs to, such as \"member\", so that confirmations can show its name. Not needed for names like \"memberId\"." },
+              "in": { "enum": ["path", "query", "body"] },
+              "send": { "enum": ["number"], "description": "For an id that the app's API expects as a number." }
+            }
+          }
+        ]
+      }
+    },
+    "query": {
+      "type": "object", "additionalProperties": false, "required": ["request"],
+      "properties": {
+        "title": { "type": "string" }, "description": { "type": "string" }, "keywords": { "$ref": "#/definitions/words" },
+        "params": { "$ref": "#/definitions/params" }, "request": { "$ref": "#/definitions/request" },
+        "pick": { "type": "string", "description": "The part of the answer to use, such as \"data.summary\"." },
+        "say": { "type": "string", "description": "The spoken answer: \"Sales are {total}.\" For lists, {count} works." }
+      }
+    },
+    "action": {
+      "type": "object", "additionalProperties": false, "required": ["request"],
+      "properties": {
+        "title": { "type": "string" }, "description": { "type": "string" }, "keywords": { "$ref": "#/definitions/words" },
+        "params": { "$ref": "#/definitions/params" }, "request": { "$ref": "#/definitions/request" },
+        "risk": { "enum": ["safe", "confirm", "blocked"], "description": "Anything but GET always asks first. \"blocked\" is never run by voice (payments, transfers, trades)." },
+        "pick": { "type": "string" }, "say": { "type": "string" }
+      }
+    },
+    "task": {
+      "type": "object", "additionalProperties": false, "required": ["request"],
+      "properties": {
+        "title": { "type": "string" }, "description": { "type": "string" }, "keywords": { "$ref": "#/definitions/words" },
+        "params": { "$ref": "#/definitions/params" }, "request": { "$ref": "#/definitions/request" },
+        "risk": { "enum": ["safe", "confirm", "blocked"] },
+        "pick": { "type": "string" }, "say": { "type": "string" },
+        "url": { "type": "string", "description": "A link to the result, such as \"/reports/{id}.pdf\"." }
+      }
+    }
+  }
+}

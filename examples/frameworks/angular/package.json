@@ -1,0 +1,18 @@
+{
+  "name": "airhail-example-angular-sdk",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "node build.mjs" },
+  "dependencies": {
+    "@airhail/angular": "file:../../../sdk/angular",
+    "@airhail/web": "file:../../../sdk/web",
+    "@angular/common": "^19.0.0",
+    "@angular/compiler": "^19.0.0",
+    "@angular/core": "^19.0.0",
+    "@angular/platform-browser": "^19.0.0",
+    "rxjs": "^7.8.0",
+    "tslib": "^2.6.0",
+    "zone.js": "^0.15.0"
+  },
+  "devDependencies": { "esbuild": "^0.25.0" }
+}

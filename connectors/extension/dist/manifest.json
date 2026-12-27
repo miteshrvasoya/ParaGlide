@@ -1,0 +1,35 @@
+{
+  "manifest_version": 3,
+  "name": "AirHail",
+  "version": "0.2.0",
+  "description": "Tell websites what to do, by voice or typing. Works only on the sites you switch on.",
+  "minimum_chrome_version": "116",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAn8bUZN/PUBp4H+hMzEmfFhaxwBdgZM0QZ3/Q9qFEPTKgikAOL+eEAZ7uEKB51Ra4NZZfGFpRSnnppyZuZHbEKZI2kSaQ2le0+F+zw8qAn/XEZjHwaDKu24ARl04kYKKluXBHelHyvBTOsR9XbIC4niA15hFK/74ij+N2wra/57wzzz/lm/Xq9BsLaPijgwHs+t27qRbVFr06gppTfrGIe12135N4y6gikgQa2bFRr7vP40txAXbL1YeQSOutyx68TzYqZhYHd0lu3yg+je745cf/Gl+BMbgR75av1WgtBjoPfxzoyK5VSdxBOG9TC6Zk9tJ8VfpZbzo4DDYFbtek7QIDAQAB",
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "AirHail"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "permissions": [
+    "activeTab",
+    "offscreen",
+    "scripting",
+    "storage"
+  ],
+  "optional_host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "incognito": "not_allowed",
+  "icons": {
+    "16": "icons/16.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  }
+}

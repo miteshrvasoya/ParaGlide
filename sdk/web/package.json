@@ -1,0 +1,40 @@
+{
+  "name": "@airhail/web",
+  "version": "0.2.0",
+  "description": "Voice and natural-language control for any web app: navigate, search, ask and act without clicking through menus.",
+  "license": "MIT",
+  "type": "module",
+  "main": "dist/airhail.mjs",
+  "module": "dist/airhail.mjs",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "typescript": "^5.6.0"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/airhail.mjs",
+      "default": "./dist/airhail.js"
+    },
+    "./schema.json": "./dist/airhail.schema.json"
+  },
+  "sideEffects": false,
+  "keywords": [
+    "voice",
+    "voice-control",
+    "web",
+    "sdk",
+    "airhail"
+  ],
+  "unpkg": "dist/airhail.js",
+  "jsdelivr": "dist/airhail.js"
+}

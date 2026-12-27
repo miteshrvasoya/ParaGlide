@@ -1,0 +1,528 @@
+{
+ "actions": [
+  {
+   "description": null,
+   "id": "createPurchaseOrder",
+   "keywords": null,
+   "params": {
+    "distributor": {
+     "required": true,
+     "type": "string"
+    },
+    "medicine": {
+     "required": true,
+     "type": "string"
+    },
+    "quantity": {
+     "required": true,
+     "type": "number"
+    }
+   },
+   "risk": "confirm",
+   "title": "Create purchase order"
+  },
+  {
+   "description": null,
+   "id": "duplicateBill",
+   "keywords": [
+    "copy bill",
+    "repeat bill"
+   ],
+   "params": {
+    "number": {
+     "of": "bill",
+     "required": true,
+     "type": "string"
+    }
+   },
+   "risk": "confirm",
+   "title": "Duplicate a sales bill"
+  },
+  {
+   "description": null,
+   "id": "addCustomer",
+   "keywords": null,
+   "params": {
+    "city": {
+     "type": "string"
+    },
+    "name": {
+     "required": true,
+     "type": "string"
+    },
+    "phone": {
+     "type": "string"
+    }
+   },
+   "risk": "confirm",
+   "title": "Add customer"
+  },
+  {
+   "description": null,
+   "id": "sendPaymentReminder",
+   "keywords": null,
+   "params": {
+    "customer": {
+     "required": true,
+     "type": "string"
+    }
+   },
+   "risk": "confirm",
+   "title": "Send payment reminder"
+  },
+  {
+   "description": null,
+   "id": "recordPayment",
+   "keywords": null,
+   "params": {
+    "amount": {
+     "type": "number"
+    },
+    "number": {
+     "type": "string"
+    }
+   },
+   "risk": "blocked",
+   "title": "Record payment received"
+  },
+  {
+   "description": null,
+   "id": "payDistributorBill",
+   "keywords": null,
+   "params": {
+    "number": {
+     "type": "string"
+    }
+   },
+   "risk": null,
+   "title": "Pay distributor bill"
+  }
+ ],
+ "app": {
+  "description": "pharmacy billing: sales bills, purchase bills, medicines, stock and expiry, GST",
+  "name": "PharmaBill"
+ },
+ "queries": [
+  {
+   "description": null,
+   "id": "salesSummary",
+   "keywords": [
+    "revenue",
+    "sold",
+    "turnover",
+    "sale"
+   ],
+   "params": {
+    "from": {
+     "type": "date"
+    },
+    "to": {
+     "type": "date"
+    }
+   },
+   "title": "Sales"
+  },
+  {
+   "description": null,
+   "id": "purchaseSummary",
+   "keywords": [
+    "bought",
+    "purchase total"
+   ],
+   "params": {
+    "from": {
+     "type": "date"
+    },
+    "to": {
+     "type": "date"
+    }
+   },
+   "title": "Purchases"
+  },
+  {
+   "description": null,
+   "id": "outstanding",
+   "keywords": [
+    "unpaid",
+    "due",
+    "pending",
+    "receivable",
+    "from customers",
+    "owed to us"
+   ],
+   "params": {},
+   "title": "Outstanding payments"
+  },
+  {
+   "description": null,
+   "id": "owedToDistributors",
+   "keywords": [
+    "we owe",
+    "payable",
+    "pay distributors",
+    "dues to distributors"
+   ],
+   "params": {},
+   "title": "Payable to distributors"
+  },
+  {
+   "description": null,
+   "id": "customerOutstanding",
+   "keywords": [
+    "owes",
+    "unpaid total for"
+   ],
+   "params": {
+    "customer": {
+     "required": true,
+     "type": "string"
+    }
+   },
+   "title": "Customer outstanding"
+  },
+  {
+   "description": null,
+   "id": "lowStock",
+   "keywords": [
+    "low",
+    "reorder",
+    "running out",
+    "shortage",
+    "low stock medicines"
+   ],
+   "params": {},
+   "title": "Low stock"
+  },
+  {
+   "description": null,
+   "id": "expiringSoon",
+   "keywords": [
+    "expiry",
+    "expire",
+    "expiring",
+    "near expiry"
+   ],
+   "params": {
+    "days": {
+     "type": "number"
+    }
+   },
+   "title": "Medicines expiring soon"
+  },
+  {
+   "description": null,
+   "id": "stockOf",
+   "keywords": [
+    "how much",
+    "quantity",
+    "in stock",
+    "available"
+   ],
+   "params": {
+    "medicine": {
+     "required": true,
+     "type": "string"
+    }
+   },
+   "title": "Stock of a medicine"
+  },
+  {
+   "description": null,
+   "id": "topCustomers",
+   "keywords": [
+    "best",
+    "biggest"
+   ],
+   "params": {
+    "from": {
+     "type": "date"
+    },
+    "to": {
+     "type": "date"
+    }
+   },
+   "title": "Top customers"
+  }
+ ],
+ "screens": [
+  {
+   "description": null,
+   "group": null,
+   "id": "dashboard",
+   "keywords": [
+    "home"
+   ],
+   "params": {},
+   "title": "Dashboard"
+  },
+  {
+   "description": null,
+   "group": "Sales",
+   "id": "salesBills",
+   "keywords": [
+    "sales invoices",
+    "invoices"
+   ],
+   "params": {
+    "customer": {
+     "type": "string"
+    },
+    "from": {
+     "type": "date"
+    },
+    "status": {
+     "enum": [
+      "paid",
+      "unpaid",
+      "overdue"
+     ],
+     "type": "enum"
+    },
+    "to": {
+     "type": "date"
+    }
+   },
+   "title": "Sales bills"
+  },
+  {
+   "description": null,
+   "group": "Sales",
+   "id": "customers",
+   "keywords": [
+    "patients",
+    "retailers"
+   ],
+   "params": {
+    "city": {
+     "type": "string"
+    },
+    "name": {
+     "type": "string"
+    },
+    "type": {
+     "enum": [
+      "Retailer",
+      "Clinic",
+      "Patient"
+     ],
+     "type": "enum"
+    }
+   },
+   "title": "Customers"
+  },
+  {
+   "description": null,
+   "group": "Purchases",
+   "id": "purchaseBills",
+   "keywords": [
+    "purchase invoices",
+    "bills"
+   ],
+   "params": {
+    "distributor": {
+     "type": "string"
+    },
+    "from": {
+     "type": "date"
+    },
+    "status": {
+     "enum": [
+      "paid",
+      "unpaid",
+      "overdue"
+     ],
+     "type": "enum"
+    },
+    "to": {
+     "type": "date"
+    }
+   },
+   "title": "Purchase bills"
+  },
+  {
+   "description": null,
+   "group": "Purchases",
+   "id": "distributors",
+   "keywords": [
+    "suppliers",
+    "wholesalers"
+   ],
+   "params": {},
+   "title": "Distributors"
+  },
+  {
+   "description": null,
+   "group": "Purchases",
+   "id": "purchaseOrders",
+   "keywords": null,
+   "params": {},
+   "title": "Purchase orders"
+  },
+  {
+   "description": null,
+   "group": "Inventory",
+   "id": "medicines",
+   "keywords": [
+    "drugs",
+    "products",
+    "items"
+   ],
+   "params": {
+    "name": {
+     "type": "string"
+    },
+    "salt": {
+     "type": "string"
+    },
+    "schedule": {
+     "enum": [
+      "OTC",
+      "H",
+      "H1"
+     ],
+     "type": "enum"
+    }
+   },
+   "title": "Medicines"
+  },
+  {
+   "description": null,
+   "group": "Inventory",
+   "id": "stock",
+   "keywords": [
+    "stock",
+    "expiry"
+   ],
+   "params": {
+    "expiring": {
+     "enum": [
+      "30",
+      "60",
+      "90"
+     ],
+     "type": "enum"
+    },
+    "low": {
+     "type": "boolean"
+    }
+   },
+   "title": "Stock and expiry"
+  },
+  {
+   "description": null,
+   "group": "Reports",
+   "id": "gstSummary",
+   "keywords": [
+    "tax",
+    "gst"
+   ],
+   "params": {
+    "from": {
+     "type": "date"
+    },
+    "to": {
+     "type": "date"
+    }
+   },
+   "title": "GST summary"
+  },
+  {
+   "description": null,
+   "group": "Reports",
+   "id": "reportCenter",
+   "keywords": [
+    "downloads"
+   ],
+   "params": {},
+   "title": "Report center"
+  },
+  {
+   "description": null,
+   "group": "Settings",
+   "id": "users",
+   "keywords": null,
+   "params": {},
+   "title": "Users"
+  },
+  {
+   "description": null,
+   "group": null,
+   "id": "bill",
+   "keywords": null,
+   "params": {
+    "number": {
+     "type": "id"
+    }
+   },
+   "title": "Bill details"
+  },
+  {
+   "auto": true,
+   "group": "Settings",
+   "id": "settingsShopProfile",
+   "keywords": [],
+   "title": "Shop profile"
+  }
+ ],
+ "search": [
+  {
+   "description": "a sales or purchase bill by number or party",
+   "keywords": [
+    "invoice"
+   ],
+   "type": "bill"
+  },
+  {
+   "description": null,
+   "keywords": [
+    "patient",
+    "retailer"
+   ],
+   "type": "customer"
+  },
+  {
+   "description": null,
+   "keywords": [
+    "drug",
+    "item",
+    "tablet"
+   ],
+   "type": "medicine"
+  },
+  {
+   "description": null,
+   "keywords": [
+    "supplier",
+    "wholesaler"
+   ],
+   "type": "distributor"
+  }
+ ],
+ "tasks": [
+  {
+   "description": null,
+   "id": "generateReport",
+   "keywords": null,
+   "params": {
+    "from": {
+     "type": "date"
+    },
+    "report": {
+     "enum": [
+      "sales",
+      "purchases",
+      "gst",
+      "outstanding"
+     ],
+     "required": true,
+     "type": "enum"
+    },
+    "to": {
+     "type": "date"
+    }
+   },
+   "risk": null,
+   "title": "Generate report"
+  }
+ ]
+}

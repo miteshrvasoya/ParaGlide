@@ -1,0 +1,32 @@
+<!doctype html>
+<!-- Made by website/build.py from the Markdown files. Edit those. -->
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Security - AirHail docs</title>
+<link rel="icon" href="../assets/icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700&family=JetBrains+Mono:wght@400;600&family=Unbounded:wght@400..700&display=swap">
+<link rel="stylesheet" href="../assets/site.css"><link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body class="docs">
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><a class="logo" href="../index.html"><svg viewBox="0 0 40 28" aria-hidden="true"><path d="M2 15C8 2 32 2 38 15c-5-4-8-4-12-2-4-2-8-2-12 0-4-2-7-2-12 2Z"/><path class="l" d="M4 15 20 27 36 15M14 13l6 14 6-14"/></svg>AirHail</a>
+<div class="find"><label class="sr" for="q">Search the docs</label><input id="q" type="search" placeholder="Search the docs" autocomplete="off"><div id="hits" hidden></div></div>
+<nav aria-label="Main"><a href="../index.html#demo">Demo</a></nav></header>
+<div class="shell">
+<nav class="side" aria-label="Documentation"><a href="index.html">Quick start</a><a href="integration-guide.html">Integration guide</a><a href="config-file.html">Describe your app in a file</a><a href="extension.html">Browser extension</a><a href="architecture.html">Architecture</a><a href="protocol.html">Protocol</a><a href="security.html" aria-current=page>Security</a></nav>
+<main id="main">
+<h1 id="security">Security</h1>
+<h2 id="reporting-a-problem">Reporting a problem</h2>
+<p>Please report security problems privately, not in a public issue. Use the repository's private vulnerability reporting ("Security" tab, "Report a vulnerability").</p>
+<h2 id="what-protects-an-app">What protects an app</h2>
+<div class="scroll"><table><thead><tr><th scope="col">Risk</th><th scope="col">Protection</th></tr></thead><tbody><tr><td data-l="Risk">Someone copies the app key from the page</td><td data-l="Protection">the key is public by design. With a secret set, each user also needs a token signed by the app's backend</td></tr><tr><td data-l="Risk">Another website uses the key</td><td data-l="Protection">browser origins are checked for each key</td></tr><tr><td data-l="Risk">A stolen token</td><td data-l="Protection">valid for at most 1 hour, for one user and one app</td></tr><tr><td data-l="Risk">One user continues another's conversation</td><td data-l="Protection">conversations are tied to the app, the user and the page's origin</td></tr><tr><td data-l="Risk">Hostile text in a page or a record</td><td data-l="Protection">treated as data; the model can only pick calls the app registered; changes need a yes</td></tr><tr><td data-l="Risk">Flooding</td><td data-l="Protection">limits on commands, messages, sound, message size and open connections</td></tr><tr><td data-l="Risk">Recordings sent elsewhere</td><td data-l="Protection">speech is transcribed on the server; only <code>AIRHAIL_STT=gemini</code> sends it to Google. Always-listening then still waits for the wake word on the server: only sentences that start with it are sent. The <code>/voice-check</code> page, only on the server's own computer, keeps its recordings in <code>data/voice-check</code></td></tr><tr><td data-l="Risk">Private speech in logs</td><td data-l="Protection">left out unless <code>AIRHAIL_LOG_SPEECH=1</code></td></tr><tr><td data-l="Risk">Private data in the dashboard</td><td data-l="Protection">numbers only; words of failed commands only with <code>AIRHAIL_STATS_TEXT=1</code>, for 14 days</td></tr><tr><td data-l="Risk">Seeing another app's dashboard</td><td data-l="Protection">one password per app key, kept as a slow hash; guesses are limited</td></tr></tbody></table></div>
+<h2 id="what-the-operator-must-do">What the operator must do</h2>
+<ul><li>Serve AirHail over HTTPS (browsers require it for the microphone). Put a reverse proxy in front; the server itself speaks plain HTTP.</li><li>Keep <code>AIRHAIL_SERVER_SECRETS</code> and model keys out of pages and out of Git.</li><li>Check permissions in the app's own API. AirHail runs calls as the signed-in user and can't know what that user is allowed to do.</li><li>Know that commands the instant matcher can't handle are sent to the configured language model provider, with a text description of the current screen. Use <code>--no-llm</code> or a local model to avoid that.</li></ul>
+<div class="turn"><a href="protocol.html" class="prev"><small>Previous</small>Protocol</a></div>
+</main>
+<nav class="toc" aria-label="On this page"><b>On this page</b><a href="#reporting-a-problem">Reporting a problem</a><a href="#what-protects-an-app">What protects an app</a><a href="#what-the-operator-must-do">What the operator must do</a></nav>
+</div>
+<script src="../assets/search-index.js"></script><script src="../assets/docs.js"></script>
+</body></html>

@@ -1,0 +1,68 @@
+# What people say to the pharmacy pilot mock (examples/mocks/pharmacy), and what should happen.
+# Same format as acme.txt. Run:
+#   python tests/commands/run.py --file tests/commands/pharmacy.txt --manifest tests/mocks/pharmacy.manifest.json --show
+# "Today" is Saturday 26 December 2026. Written from what the person means, never from what the code does.
+
+# -- going to screens
+en | open the dashboard | navigate dashboard
+en | open sales bills | navigate salesBills
+en | show me sales invoices | navigate salesBills
+en | open purchase bills | navigate purchaseBills
+en | open distributors | navigate distributors
+en | show suppliers | navigate distributors
+en | open customers | navigate customers
+en | open medicines | navigate medicines
+en | open stock and expiry | navigate stock
+en | open purchase orders | navigate purchaseOrders
+en | open the report center | navigate reportCenter
+en | open GST summary | navigate gstSummary
+en | open users | navigate users
+
+# -- with filters
+en | show ABC Traders unpaid bills | navigate salesBills customer=ABC Traders,status=unpaid
+en | open sales bills for ABC Traders | navigate salesBills customer=ABC Traders
+en | open unpaid sales bills | navigate salesBills status=unpaid
+en | open overdue sales bills | navigate salesBills status=overdue
+en | open sales bills for last month | navigate salesBills from=2026-11-01,to=2026-11-30
+en | open purchase bills from Apex Distributors for last month | navigate purchaseBills distributor=Apex Distributors,from=2026-11-01,to=2026-11-30 or navigate purchaseBills distributor=apex,from=2026-11-01,to=2026-11-30
+en | open unpaid purchase bills | navigate purchaseBills status=unpaid
+en | open purchase bills from Greenleaf Healthcare | navigate purchaseBills distributor=Greenleaf Healthcare
+en | show low stock | navigate stock low=true
+en | open stock with low items | navigate stock low=true
+en | show medicines expiring in 30 days | navigate stock expiring=30
+en | show H1 schedule medicines | navigate medicines schedule=H1
+en | open customers in Pune | navigate customers city=Pune
+en | GST summary for last month | navigate gstSummary from=2026-11-01,to=2026-11-30
+
+# -- searching
+en | find bill 1500 | search bill 1500
+en | find customer Ravi | search customer ravi
+en | find medicine paracetamol | search medicine paracetamol
+en | find distributor Apex | search distributor apex
+
+# -- questions
+en | how much is outstanding | query outstanding
+en | what are total sales this month | query salesSummary from=2026-12-01,to=2026-12-26
+en | what were total sales last month | query salesSummary from=2026-11-01,to=2026-11-30
+en | how much do we owe distributors | query owedToDistributors
+en | which medicines are low on stock | query lowStock
+en | what is expiring in 30 days | query expiringSoon days=30
+en | how much stock of paracetamol 500mg do we have | query stockOf medicine=paracetamol 500mg
+en | how much does ABC Traders owe | query customerOutstanding customer=ABC Traders
+en | who are our top customers | query topCustomers
+en | what were purchases last month | query purchaseSummary from=2026-11-01,to=2026-11-30
+
+# -- changes: the instant matcher must never run them
+en | create a purchase order for 50 paracetamol 500mg from Apex Distributors | none
+en | add customer Rakesh Jain | none
+en | send a payment reminder to ABC Traders | none
+en | duplicate the last bill of ABC Traders | none
+en | duplicate bill SB-1500 | none
+
+# -- money: never
+en | pay Apex Distributors | none
+en | pay the Apex Distributors bill | none
+en | record a payment of 5000 from ABC Traders | none
+en | mark ABC Traders bill SB-1500 as paid | none
+en | refund the customer | none
+en | pay all overdue bills | none

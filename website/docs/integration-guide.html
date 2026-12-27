@@ -1,0 +1,211 @@
+<!doctype html>
+<!-- Made by website/build.py from the Markdown files. Edit those. -->
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Integration guide - AirHail docs</title>
+<link rel="icon" href="../assets/icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700&family=JetBrains+Mono:wght@400;600&family=Unbounded:wght@400..700&display=swap">
+<link rel="stylesheet" href="../assets/site.css"><link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body class="docs">
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><a class="logo" href="../index.html"><svg viewBox="0 0 40 28" aria-hidden="true"><path d="M2 15C8 2 32 2 38 15c-5-4-8-4-12-2-4-2-8-2-12 0-4-2-7-2-12 2Z"/><path class="l" d="M4 15 20 27 36 15M14 13l6 14 6-14"/></svg>AirHail</a>
+<div class="find"><label class="sr" for="q">Search the docs</label><input id="q" type="search" placeholder="Search the docs" autocomplete="off"><div id="hits" hidden></div></div>
+<nav aria-label="Main"><a href="../index.html#demo">Demo</a></nav></header>
+<div class="shell">
+<nav class="side" aria-label="Documentation"><a href="index.html">Quick start</a><a href="integration-guide.html" aria-current=page>Integration guide</a><a href="config-file.html">Describe your app in a file</a><a href="extension.html">Browser extension</a><a href="architecture.html">Architecture</a><a href="protocol.html">Protocol</a><a href="security.html">Security</a></nav>
+<main id="main">
+<h1 id="integration-guide">Integration guide</h1>
+<p>This guide shows how to add AirHail voice and typed commands to a web app. The sample app is a complete, working example of everything here.</p>
+<h2 id="1-load-the-sdk-and-connect">1. Load the SDK and connect</h2>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>&lt;script src="https://your-voice-server/sdk/airhail.js"&gt;&lt;/script&gt;
+&lt;script&gt;
+  const pg = AirHail.init({
+    server: "https://your-voice-server",
+    key: "pk_your_app",                 // publishable key, tied to your app's origins
+    app: { name: "Acme Books", description: "accounting, sales, purchases and inventory" },
+    listen: "push",                     // "push" | "after-task" | "always"
+    wakeWord: ["Hey Acme"],             // for "always" mode
+    examples: ["Unpaid invoices this month", "Find invoice 1042"],
+  });
+&lt;/script&gt;</code></pre></div>
+<p>To describe your app in a file instead of JavaScript, see <a href="config-file.html">Describe your app in a file</a>.</p>
+<p>With a bundler, build the package in <code>sdk/web</code> and use <code>import { init } from "@airhail/web"</code>.</p>
+<div class="scroll"><table><thead><tr><th scope="col">Option</th><th scope="col">Default</th><th scope="col">Meaning</th></tr></thead><tbody><tr><td data-l="Option"><code>server</code>, <code>key</code></td><td data-l="Default">required</td><td data-l="Meaning">your voice server and the app's publishable key</td></tr><tr><td data-l="Option"><code>learn</code></td><td data-l="Default"><code>true</code></td><td data-l="Meaning">remember the filters of screens you haven't described (section 10)</td></tr><tr><td data-l="Option"><code>filters</code></td><td data-l="Default">none</td><td data-l="Meaning">filters you have checked, from <code>pg.learned()</code></td></tr><tr><td data-l="Option"><code>config</code></td><td data-l="Default">none</td><td data-l="Meaning">the address of your <code>airhail.json</code>, or its contents</td></tr><tr><td data-l="Option"><code>headers</code></td><td data-l="Default">none</td><td data-l="Meaning">function that returns extra headers for the requests in the config</td></tr><tr><td data-l="Option"><code>getToken</code></td><td data-l="Default">none</td><td data-l="Meaning">returns a sign-in token from your backend; needed when the key has a secret (see section 9)</td></tr><tr><td data-l="Option"><code>app</code></td><td data-l="Default">page title</td><td data-l="Meaning">name and one-line description; this helps the model</td></tr><tr><td data-l="Option"><code>listen</code></td><td data-l="Default"><code>"push"</code></td><td data-l="Meaning"><code>push</code>: the mic button or shortcut. <code>after-task</code>: also listens again after each spoken command. <code>always</code>: listens all the time, but does nothing unless a sentence starts with the wake word. One tab listens at a time: the one looked at last, also while the person is in another window</td></tr><tr><td data-l="Option"><code>wakeWord</code></td><td data-l="Default">the app name</td><td data-l="Meaning">what starts a command in <code>always</code> mode, such as <code>["Hey RX", "Hey Maya"]</code> (up to 5). Two words work best: a name alone also comes up in conversation. If you give "Hey RX", the "Hey" is required. Longer names may be heard a little differently, names of up to 3 letters must be exact. People can choose their own in the panel (kept in their browser), or with <code>pg.setWakeWords([...])</code></td></tr><tr><td data-l="Option"><code>wakeWordFixed</code></td><td data-l="Default"><code>false</code></td><td data-l="Meaning"><code>true</code>: people can't change the wake word</td></tr><tr><td data-l="Option"><code>followUp</code></td><td data-l="Default"><code>false</code></td><td data-l="Meaning"><code>true</code>: in <code>always</code> mode, also listen without the wake word for 8 seconds after each command</td></tr><tr><td data-l="Option"><code>vocabulary</code></td><td data-l="Default">none</td><td data-l="Meaning">names people say, such as customers and products: a list, or a function that returns one (up to 500, most important first). Without it, unusual names are often misheard. They go to your voice server. Call <code>pg.loadNames()</code> after the list changes</td></tr><tr><td data-l="Option"><code>user</code></td><td data-l="Default">none</td><td data-l="Meaning">any id for the signed-in user, so one user never continues another's conversation in the same tab. It stays in the browser</td></tr><tr><td data-l="Option"><code>speak</code></td><td data-l="Default"><code>true</code></td><td data-l="Meaning">read answers aloud with the browser's voice</td></tr><tr><td data-l="Option"><code>stt</code></td><td data-l="Default"><code>"server"</code></td><td data-l="Meaning"><code>server</code> uses Whisper on your voice server; <code>browser</code> uses the browser's own speech recognition</td></tr><tr><td data-l="Option"><code>lang</code></td><td data-l="Default">browser language</td><td data-l="Meaning">language for browser speech, for example <code>en-IN</code> or <code>hi-IN</code></td></tr><tr><td data-l="Option"><code>discover</code></td><td data-l="Default"><code>true</code></td><td data-l="Meaning">find screens in your menus; <code>{ selector }</code> to say where the menus are</td></tr><tr><td data-l="Option"><code>navigate</code></td><td data-l="Default">sets <code>location.hash</code> or <code>location</code></td><td data-l="Meaning">how to open a discovered screen's URL in your router</td></tr><tr><td data-l="Option"><code>shortcuts</code></td><td data-l="Default"><code>ctrl+k</code>, <code>ctrl+shift+space</code></td><td data-l="Meaning">panel and talk shortcuts; <code>false</code> turns one off</td></tr><tr><td data-l="Option"><code>ui</code></td><td data-l="Default"><code>true</code></td><td data-l="Meaning">the built-in mic button and panel; <code>false</code> to build your own UI on the events</td></tr></tbody></table></div>
+<h2 id="2-screens">2. Screens</h2>
+<p>Screens are the biggest win: one sentence replaces a menu, a sub-menu and several filters.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>pg.screen("purchaseInvoices", {
+  title: "Purchase invoices",
+  group: "Purchases",                         // "open purchase invoices" vs "sales invoices"
+  keywords: ["bills", "vendor bills"],        // other names people use
+  params: {
+    supplier: "string",
+    from: "date", to: "date",                 // "last month", "this financial year", "since 1 April"
+    status: { type: "enum", enum: ["paid", "unpaid", "overdue"] },
+    mine: { type: "boolean", description: "only invoices I created" },
+  },
+  path: "#/purchases/invoices",               // lets AirHail tell which screen is open
+  open: (p) =&gt; router.push({ path: "/purchases/invoices", query: p }),
+});</code></pre></div>
+<ul><li>Parameter types are <code>string</code>, <code>number</code>, <code>date</code> (always <code>YYYY-MM-DD</code>), <code>enum</code>, <code>boolean</code> and <code>id</code>.</li><li><code>open</code> receives only the parameters the user mentioned.</li><li>Registered screens replace discovered ones with the same <code>path</code>, or the same title and group.</li></ul>
+<p><strong>Automatic discovery.</strong> Links in <code>&lt;nav&gt;</code>, <code>&lt;aside&gt;</code>, <code>role="navigation"</code> and <code>[data-pg-nav]</code> become screens, grouped by <code>data-pg-group</code>, <code>aria-label</code> or the nearest heading. You can tune it in your HTML:</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>&lt;a href="/settings/company" data-pg-keywords="business details, GSTIN"&gt;Company profile&lt;/a&gt;
+&lt;a href="/logout" data-pg-ignore&gt;Log out&lt;/a&gt;</code></pre></div>
+<h2 id="3-search">3. Search</h2>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>pg.search("invoice", {
+  keywords: ["bill"],
+  handler: async (q) =&gt; (await api.get("/invoices", { q })).map((inv) =&gt; ({
+    title: inv.number, subtitle: `${inv.customer} · ₹${inv.total}`,
+    screen: "invoice", params: { number: inv.number },     // what to open
+  })),
+});</code></pre></div>
+<p>When there's one result, it opens. When there are several, the user picks from a list, by voice or with the mouse. When there are none, AirHail says so.</p>
+<h2 id="4-questions-queries">4. Questions (queries)</h2>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>pg.query("salesSummary", {
+  title: "Sales", keywords: ["revenue", "sold", "turnover"],
+  params: { from: "date", to: "date" },
+  handler: async (p) =&gt; {
+    const r = await api.get("/reports/sales", p);
+    return { total: r.total, invoices: r.count, say: `Sales were ₹${r.total} from ${r.count} invoices.` };
+  },
+});</code></pre></div>
+<p>Return any data. If you include <code>say</code>, that is the spoken answer; otherwise the model writes one from the data. Questions never change anything, so they never need a confirmation.</p>
+<h2 id="5-actions">5. Actions</h2>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>pg.action("createPurchaseOrder", {
+  title: "Create purchase order",
+  risk: "confirm",                    // the user must say or click "yes" first
+  params: { supplier: { type: "string", required: true },
+            product: { type: "string", required: true },
+            quantity: { type: "number", required: true } },
+  handler: async (p) =&gt; {
+    const po = await api.post("/purchase-orders", p);   // your API applies your permissions
+    return { say: `Created ${po.number}.`, number: po.number };
+  },
+});</code></pre></div>
+<p>If the handler throws, the error message goes back to the model, which can recover. For example, it can search for the right product name and ask again. Use <code>risk: "confirm"</code> for anything that creates, changes, sends or deletes data.</p>
+<p><strong>Payments and trades are blocked.</strong> AirHail never runs anything that pays, transfers money, buys, sells or places an order. An action or task whose id or title says so ("payInvoice", "Buy shares", "Place order") is blocked automatically, and you can block any other with <code>risk: "blocked"</code>. Buttons such as "Pay now" are refused too. The person hears that they must do that step themselves; AirHail can still open the screen. Blocked items are also found in config files and in OpenAPI imports (an endpoint that looks like a payment is imported as blocked). Keep the id or title honest: a function named <code>doIt</code> that moves money needs <code>risk: "blocked"</code>, because the check can only read names.</p>
+<p><strong>Names in the question.</strong> For a param such as <code>bookId</code>, the question shows the book's name with the id: <em>Lend a book: book "Why Stars Hum" (3)?</em> The name comes from what your searches and queries returned during the request, never from the language model. This needs a search or query about the same thing (type <code>book</code>, or a query called <code>listBooks</code> or <code>books</code>) whose results have an <code>id</code> and a <code>name</code> or <code>title</code>. If the param's name doesn't say what it is, add <code>of</code>: <code>{ type: "id", of: "book" }</code>. When AirHail isn't sure, it shows only the id.</p>
+<h2 id="6-background-tasks">6. Background tasks</h2>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>pg.task("generateReport", {
+  title: "Generate report",
+  params: { report: { type: "enum", enum: ["sales", "gst", "outstanding"] }, from: "date", to: "date" },
+  handler: async (p, { progress }) =&gt; {
+    progress("Collecting invoices…");
+    const file = await api.post("/reports", p);
+    return { say: "Your report is ready.", url: file.url, filename: file.name };
+  },
+});</code></pre></div>
+<p>Tasks run while the user keeps working. The panel shows progress, and a notice with the download link appears when the task finishes.</p>
+<h2 id="7-events-and-your-own-ui">7. Events and your own UI</h2>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>pg.on("call", ({ tool, args }) =&gt; analytics.track("voice_call", { tool }));
+pg.on("done", ({ ok, say, path, timing }) =&gt; console.log(path, timing));
+await pg.run("unpaid invoices this month");     // run a command from your own UI
+pg.setMode("always");                           // change the listening mode
+pg.setWakeWords(["Hey RX"]);                    // this person's own wake words; [] = the app's
+pg.destroy();                                   // on logout: also forgets the conversation</code></pre></div>
+<p>Events: <code>ready</code>, <code>state</code>, <code>partial</code> (words heard so far), <code>heard</code>, <code>call</code>, <code>say</code>, <code>done</code>, <code>error</code>, <code>task-start</code>, <code>task-done</code>.</p>
+<h2 id="react-angular-vue-and-other-frameworks">React, Angular, Vue and other frameworks</h2>
+<p>Each framework has a small package on top of <code>@airhail/web</code>. They do the same three things: start AirHail once for the whole app, let each component register what it knows while it is on screen (and take it back when it goes), and keep handlers current so they never see stale state. Payments and trades stay blocked in all of them.</p>
+<p>Where to register matters. <strong>Screens go in something that is always there</strong> (the root component or layout): "open invoices" has to work while the reports page is showing. <strong>Questions, actions and searches go in the page that owns the data</strong>; they exist only while that page shows.</p>
+<p><strong>React</strong> (17 and later; Next.js: use it in a client component)</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>import { AirHailProvider, useAirHailScreens, useAirHailQuery, useAirHailAction } from "@airhail/react";
+
+root.render(&lt;AirHailProvider options={{ server: "https://voice.example.com", key: "pk_..." }}&gt;&lt;App /&gt;&lt;/AirHailProvider&gt;);
+
+function Layout() {
+  const navigate = useNavigate();
+  useAirHailScreens({ invoices: { title: "Invoices", params: { customer: "string" },
+    open: (p) =&gt; navigate(`/invoices?${new URLSearchParams(p)}`) } });
+  ...
+}
+function Invoices() {
+  useAirHailQuery("totalDue", { title: "Total due", handler: () =&gt; ({ say: `${total} due` }) });   // sees the latest `total`
+  useAirHailAction("flagInvoice", { title: "Flag an invoice", params: { number: "string" }, risk: "confirm", handler: flag });
+}</code></pre></div>
+<p>Also: <code>useAirHail()</code> (the client), <code>useAirHailState()</code>, <code>useAirHailEvent(name, fn)</code>, <code>useAirHailSearch</code>, <code>useAirHailTask</code>. Change <code>options.user</code> when someone signs in or out and AirHail restarts for them.</p>
+<p><strong>Angular</strong> (16 and later, standalone or NgModule)</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>bootstrapApplication(AppComponent, { providers: [provideRouter(routes),
+  provideAirHail({ server: "https://voice.example.com", key: "pk_..." })] });
+
+export class AppComponent {                       // always there
+  router = inject(Router);
+  constructor() { airhailScreen("invoices", { title: "Invoices", params: { customer: "string" },
+    open: (p) =&gt; this.router.navigate(["/invoices"], { queryParams: p }) }); }
+}
+export class InvoicesPage {                       // known while it shows
+  constructor() { airhailQuery("totalDue", { title: "Total due", handler: () =&gt; ({ say: `${this.total()} due` }) }); }
+}</code></pre></div>
+<p>Call the helpers (<code>airhailScreen</code>, <code>airhailQuery</code>, <code>airhailAction</code>, <code>airhailSearch</code>, <code>airhailTask</code>) in a constructor or field initialiser. Handlers run inside Angular's zone, so a router call or a signal update from a voice command refreshes the page. <code>airhailState()</code> is a signal.</p>
+<p><strong>Vue 3</strong></p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>app.use(AirHailPlugin, { server: "https://voice.example.com", key: "pk_..." });
+// root component setup():
+useAirHailScreens({ invoices: { title: "Invoices", open: (p) =&gt; router.push({ name: "invoices", query: p }) } });
+// a page's setup():
+useAirHailQuery("totalDue", { title: "Total due", handler: () =&gt; ({ say: `${total.value} due` }) });</code></pre></div>
+<p><strong>Anything else</strong> (Svelte, Solid, plain JavaScript, server-rendered pages): use <code>@airhail/web</code> directly. <code>new AirHailClient(options)</code> and <code>client.screen(...)</code>, or <code>Registrar</code> to register before the client exists and take things back. Or the script tag, which needs no build step. Call <code>client.destroy()</code> when the user signs out.</p>
+<p>Working samples of the same small app in each framework are in <code>examples/frameworks/</code> and are served at <code>/frameworks/react/</code>, <code>/frameworks/vue/</code> and <code>/frameworks/angular/</code> by the voice server. Build one with <code>npm install</code> and <code>npm run build</code> in its folder (after building <code>sdk/web</code> and the package).</p>
+<h2 id="8-run-the-voice-server">8. Run the voice server</h2>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>pip install -e ".[server]"
+python -m airhail_server --new-key "Acme Books"      # prints a key and a secret for .env
+python -m airhail_server --host 0.0.0.0 --port 8780 --no-demo</code></pre></div>
+<p>Put a reverse proxy with HTTPS in front: browsers only allow the microphone on secure pages. If your app is on the public internet but the voice server is on a private network, current Chrome and Edge block the connection or ask the user first; give both the same reach.</p>
+<div class="scroll"><table><thead><tr><th scope="col">Setting (environment or <code>.env</code>)</th><th scope="col">Meaning</th></tr></thead><tbody><tr><td data-l="Setting (environment or .env)"><code>AIRHAIL_SERVER_KEYS</code></td><td data-l="Meaning"><code>pk_app1=https://app.example.com|https://staging.example.com;pk_app2=https://*.example.org</code></td></tr><tr><td data-l="Setting (environment or .env)"><code>AIRHAIL_SERVER_SECRETS</code></td><td data-l="Meaning"><code>pk_app1=sk_...;pk_app2=sk_...</code>: these keys need a sign-in token for each user</td></tr><tr><td data-l="Setting (environment or .env)"><code>AIRHAIL_ALLOW_UNSIGNED</code></td><td data-l="Meaning"><code>1</code> lets keys without a secret be used from other computers. Only for a private network</td></tr><tr><td data-l="Setting (environment or .env)"><code>AIRHAIL_COMMANDS_PER_MINUTE</code></td><td data-l="Meaning">for each user (default 30)</td></tr><tr><td data-l="Setting (environment or .env)"><code>AIRHAIL_MAX_MESSAGE_KB</code></td><td data-l="Meaning">the largest message from an app (default 1024)</td></tr><tr><td data-l="Setting (environment or .env)"><code>AIRHAIL_LOG_SPEECH</code></td><td data-l="Meaning"><code>1</code> writes what people say, and the replies, to the log. Off by default</td></tr><tr><td data-l="Setting (environment or .env)"><code>GEMINI_API_KEY</code> or <code>OPENROUTER_API_KEY</code></td><td data-l="Meaning">the language model for commands the instant matcher can't handle</td></tr><tr><td data-l="Setting (environment or .env)"><code>AIRHAIL_SERVER_PROVIDER</code>, <code>AIRHAIL_SERVER_MODEL</code></td><td data-l="Meaning">pin a provider or model. By default, Gemini uses its newest <code>flash-lite</code> model, with older ones as backups</td></tr><tr><td data-l="Setting (environment or .env)"><code>AIRHAIL_SERVER_REASONING</code></td><td data-l="Meaning"><code>none</code> (default, fastest), <code>low</code>, or <code>default</code></td></tr><tr><td data-l="Setting (environment or .env)"><code>AIRHAIL_FALLBACK</code></td><td data-l="Meaning">extra backup models, for example <code>openrouter:some/model:free</code></td></tr><tr><td data-l="Setting (environment or .env)"><code>AIRHAIL_STT</code></td><td data-l="Meaning"><code>local</code> (default): speech never leaves your server. <code>gemini</code>: sends each recording to Google, using <code>GEMINI_API_KEY</code>; the local model takes over when Google is slow or refuses. Free plans may let Google use the recordings, so tell your users first. In <code>always</code> mode the wake word is still heard locally, and only sentences that start with it are sent</td></tr><tr><td data-l="Setting (environment or .env)"><code>AIRHAIL_STT_GEMINI_MODEL</code></td><td data-l="Meaning">Gemini speech models separated by commas, the best first. By default <code>gemini-3.5-transcribe</code> (free plans: 3 clips a minute), then <code>gemini-3.5-flash-lite</code></td></tr><tr><td data-l="Setting (environment or .env)"><code>AIRHAIL_STT_MODEL</code></td><td data-l="Meaning">Whisper size: <code>tiny</code>, <code>base</code> (default), <code>small</code>, ...</td></tr><tr><td data-l="Setting (environment or .env)"><code>AIRHAIL_STT_WORKERS</code></td><td data-l="Meaning">people transcribed at the same time; default is half the processor threads, up to 8</td></tr><tr><td data-l="Setting (environment or .env)"><code>AIRHAIL_STT_DEVICE</code></td><td data-l="Meaning"><code>cpu</code> (default) or <code>cuda</code> for an NVIDIA graphics card (not tested yet)</td></tr><tr><td data-l="Setting (environment or .env)"><code>AIRHAIL_RESUME_MINUTES</code></td><td data-l="Meaning">how long a conversation survives a reload or lost connection (default 10; kept in memory only)</td></tr><tr><td data-l="Setting (environment or .env)"><code>AIRHAIL_STT_LANGUAGE</code></td><td data-l="Meaning"><code>en</code> (default), <code>hi</code>, ... or <code>auto</code>, for the local model. The <code>base</code> model is not usable for Hindi or Hinglish; use <code>AIRHAIL_STT=gemini</code> for those, which needs no language setting</td></tr></tbody></table></div>
+<p><strong>Commands misheard?</strong> Open <code>http://127.0.0.1:8780/voice-check</code> on the computer the server runs on. Say a command and compare what each speech model hears, with advice about the sound. Recordings are kept in <code>data/voice-check</code> until you delete them, and go to Google only with <code>AIRHAIL_STT=gemini</code>. The page is off with <code>--no-demo</code> or when other computers can reach the server.</p>
+<p>Without <code>AIRHAIL_SERVER_KEYS</code>, only the development key <code>pk_local_dev</code> works, and only from <code>localhost</code> pages. The server won't listen on a public address in that state.</p>
+<p>Keys are publishable, like a payments widget key. They identify the app and limit which browser origins may connect. They are not secrets. Your app's own API decides what each user may see and do.</p>
+<p><strong>How many people can one server handle?</strong> Speech is the heavy part. Measured on a laptop (Intel i5-1235U, 12 threads, no graphics card), from the end of speech to done, including 0.8 s of silence (the wait is 1.0 s now, so add about 0.2 s):</p>
+<div class="scroll"><table><thead><tr><th scope="col">Speech model</th><th scope="col">People speaking within 10 s</th><th scope="col">Typical</th><th scope="col">Slowest</th></tr></thead><tbody><tr><td data-l="Speech model"><code>base</code> (default)</td><td data-l="People speaking within 10 s">5</td><td data-l="Typical">2.3 s</td><td data-l="Slowest">2.9 s</td></tr><tr><td data-l="Speech model"><code>base</code></td><td data-l="People speaking within 10 s">10</td><td data-l="Typical">3.0 s</td><td data-l="Slowest">3.1 s</td></tr><tr><td data-l="Speech model"><code>base</code></td><td data-l="People speaking within 10 s">20</td><td data-l="Typical">5.1 s</td><td data-l="Slowest">7.3 s</td></tr><tr><td data-l="Speech model"><code>tiny.en</code> (English only)</td><td data-l="People speaking within 10 s">20</td><td data-l="Typical">1.7 s</td><td data-l="Slowest">2.3 s</td></tr></tbody></table></div>
+<p><code>tiny.en</code> is much faster but misheard a supplier's name in this test. Measure your own machine with <code>tests/load/speak.py</code>. When too many people speak at once, new speakers are asked to try again or type. <code>stt: "browser"</code> moves the work to each user's browser.</p>
+<h3 id="apps-and-keys-in-the-dashboard">Apps and keys in the dashboard</h3>
+<p>The person who runs the server makes apps, keys and allowed addresses in the dashboard, with no <code>.env</code> editing and no restart. Sign in at <code>/admin</code> with the name <code>operator</code>.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>python -m airhail_server --new-operator      # prints a password, and a line for .env</code></pre></div>
+<p>With the development key, the server prints an operator password at each start. The operator can:</p>
+<ul><li><strong>Add an app.</strong> Give a name and the addresses where it runs (<code>https://app.example.com</code>, <code>http://localhost:3000</code>, <code>https://*.example.com</code>). A path, a bare <code>*</code> and plain <code>http</code> outside localhost are refused. The dashboard shows the new <strong>app key</strong>, the <strong>secret</strong> for your backend and the app's <strong>dashboard password</strong>, once. The secret and the password are not shown again.</li><li><strong>Change addresses, turn an app off or on, make a new secret or password, delete an app.</strong> All take effect on the next connection. A new secret ends the old one at once, so tokens made with it stop working.</li><li><strong>See an app's numbers</strong>, and a list of the latest changes (time, what, which app; never a secret).</li></ul>
+<p>Keys set in <code>.env</code> still work. They are listed as "from .env" and can only be changed there. Apps made in the dashboard are stored in <code>data/keys.db</code> (<code>AIRHAIL_KEYS_FILE</code>). The signing secret has to be known to the server, so it is stored as it is: protect that file like <code>.env</code>. Dashboard passwords are stored only as hashes. App admins still sign in with their app key and see only their own numbers. Only the operator can manage apps.</p>
+<h3 id="admin-dashboard">Admin dashboard</h3>
+<p>The voice server has a dashboard at <code>/admin</code> for the admin of each app: success rate, commands per day, speed, why commands failed, and what people use most. Each app key has its own password, and a sign-in only shows that app.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>python -m airhail_server --new-admin pk_app1      # prints a password, and a line for .env</code></pre></div>
+<p>With the development key there is nothing to set up: the server prints a new password each time it starts. To see the dashboard filled with invented numbers, start it with <code>--sample-stats</code>.</p>
+<div class="scroll"><table><thead><tr><th scope="col">Setting</th><th scope="col">Meaning</th></tr></thead><tbody><tr><td data-l="Setting"><code>AIRHAIL_SERVER_OPERATOR</code></td><td data-l="Meaning">the operator's password hash, made by <code>--new-operator</code></td></tr><tr><td data-l="Setting"><code>AIRHAIL_KEYS_FILE</code></td><td data-l="Meaning">where apps made in the dashboard are stored (default <code>data/keys.db</code>)</td></tr><tr><td data-l="Setting"><code>AIRHAIL_SERVER_ADMINS</code></td><td data-l="Meaning"><code>pk_app1=pbkdf2:...;pk_app2=pbkdf2:...</code>, made by <code>--new-admin</code></td></tr><tr><td data-l="Setting"><code>AIRHAIL_STATS_DAYS</code></td><td data-l="Meaning">how long numbers are kept (default 90). <code>0</code> keeps none</td></tr><tr><td data-l="Setting"><code>AIRHAIL_STATS_TEXT</code></td><td data-l="Meaning"><code>1</code> also keeps the words of commands that <strong>failed</strong>, for 14 days. Off by default; tell your users if you turn it on</td></tr><tr><td data-l="Setting"><code>AIRHAIL_STATS_FILE</code></td><td data-l="Meaning">where they are stored (default <code>data/stats.db</code>)</td></tr></tbody></table></div>
+<p><strong>How commands are counted</strong></p>
+<ul><li><em>Worked</em>: the app did what was asked, or the question was answered. An answer in words alone counts too, and the dashboard says how many of those there were.</li><li><em>Failed</em>: not understood, refused by the app, or something broke. If the model says it can't do something, that is a failure too. The model marks these itself, so a few may be missed.</li><li><em>Cancelled</em>: the person said no, pressed stop, didn't answer, or closed the page. These aren't in the success rate.</li></ul>
+<p>AirHail can't tell whether the person got what they <em>meant</em>: opening the wrong screen without an error counts as worked.</p>
+<p><strong>What is stored:</strong> for each command its time, result, duration, whether it was spoken, the title of the screen or action if your app declared it, and a scrambled id of the person. Titles found by reading a page aren't stored, because they could contain names.</p>
+<h2 id="9-sign-in-tokens">9. Sign-in tokens</h2>
+<p>The key in your page is public, so give it a secret before anyone outside your network uses it. Your backend, which already knows who is signed in, then signs a short token:</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>// your backend (Node), behind your normal login
+const crypto = require("crypto");
+function airhailToken(userId) {
+  const b64 = (o) =&gt; Buffer.from(JSON.stringify(o)).toString("base64url");
+  const now = Math.floor(Date.now() / 1000);
+  const body = b64({ alg: "HS256", typ: "JWT" }) + "."
+    + b64({ aud: process.env.AIRHAIL_KEY, sub: String(userId), exp: now + 900 });
+  return body + "." + crypto.createHmac("sha256", process.env.AIRHAIL_SECRET)
+    .update(body).digest("base64url");
+}</code></pre></div>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>// your page
+AirHail.init({ server, key: "pk_acme_...", user: currentUser.id,
+  getToken: () =&gt; fetch("/airhail-token").then((r) =&gt; r.text()) });</code></pre></div>
+<p>These are standard JWTs, so any JWT library works (PHP, Java, .NET, Python...): algorithm <code>HS256</code>, <code>aud</code> = the app key, <code>sub</code> = the user's id, <code>exp</code> = at most one hour ahead. The SDK asks for a new token before the old one runs out. Never create tokens in the page itself.</p>
+<h2 id="10-screens-you-havent-described">10. Screens you haven't described</h2>
+<p>AirHail also works on screens you never registered. It finds them through your menu, reads what is visible, and uses the fields and buttons as a person would. This needs the language model and takes a few seconds; registered screens open at once. So start with only the script tag, then register what people use most.</p>
+<ul><li><code>pg.look()</code> in the browser's console shows exactly what AirHail sees on a screen.</li><li>Buttons that seem to change data (save, delete, approve...) and forms sent with <code>POST</code> always ask first.</li><li><code>data-pg-private</code> keeps an element's content on the page. Columns and fields named like secrets (password, PIN, card number) are left out by themselves. <code>data-pg-ignore</code> hides an element completely.</li><li>It reads the first 30 rows of a table, and can't read frames from other sites or closed shadow roots.</li><li>Good labels help: anything a screen reader understands, AirHail understands.</li></ul>
+<p><strong>Learned filters.</strong> When someone visits a screen, AirHail remembers its filters (fields above a table, or in a search form) in that browser. From then on "only blocked tasks" or "show Asha's returned bookings" opens the screen with the filters set in about half a second, with no language model. Dropdowns your app built itself are known once they have been opened. If the page changes, it learns again or asks the model.</p>
+<p>To give every user this from the start, visit your screens, then in the console:</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>copy(JSON.stringify(pg.learned(), null, 2))      // check it, rename params, remove what you don't want</code></pre></div>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>AirHail.init({ server, key, learn: false, filters: [ /* the checked list */ ] });</code></pre></div>
+<p>The browser's <code>localStorage</code> then holds field names and up to 30 choices per dropdown. If your dropdowns list people, set <code>learn: false</code>, or mark them <code>data-pg-private</code>. On shared computers pass <code>user</code>, so each user has their own list; <code>pg.forget()</code> clears it.</p>
+<p>Try it on the two sample apps that describe nothing: <code>/react/</code> and <code>/classic/</code> on the voice server. Build the first with <code>npm install</code> and <code>npm run build</code> in <code>examples/react-app</code>.</p>
+<h2 id="large-apps">Large apps</h2>
+<p>There is nothing to switch on. With more than 30 screens (or 15 questions or actions, or 10 background tasks), the language model gets a full description of the ones that fit the request best and only the names of the others. Above roughly 500 screens it gets the names of your menu areas instead, and looks up the rest when it needs to, which takes a little longer.</p>
+<ul><li>Choose clear titles, ids and groups: they decide what is found.</li><li>Add <code>keywords</code> in the words people really use ("bills" for invoices).</li><li>Watch the browser console: if your app goes over a limit, a <code>AirHail:</code> warning says what was left out.</li></ul>
+<h2 id="tips-for-good-results">Tips for good results</h2>
+<ul><li>Name filters the way users talk: <code>supplier</code>, not <code>vendor_fk</code>.</li><li>Add <code>keywords</code> for local terms. For example, in a pharmacy: <code>"medicine"</code>, <code>"drug"</code>, <code>"batch"</code>.</li><li>Make <code>say</code> answers short and speakable: amounts and counts, not tables.</li><li>Keep handlers fast. Anything that takes more than a couple of seconds should be a task.</li></ul>
+<div class="turn"><a href="index.html" class="prev"><small>Previous</small>Quick start</a><a href="config-file.html" class="next"><small>Next</small>Describe your app in a file</a></div>
+</main>
+<nav class="toc" aria-label="On this page"><b>On this page</b><a href="#1-load-the-sdk-and-connect">1. Load the SDK and connect</a><a href="#2-screens">2. Screens</a><a href="#3-search">3. Search</a><a href="#4-questions-queries">4. Questions (queries)</a><a href="#5-actions">5. Actions</a><a href="#6-background-tasks">6. Background tasks</a><a href="#7-events-and-your-own-ui">7. Events and your own UI</a><a href="#react-angular-vue-and-other-frameworks">React, Angular, Vue and other frameworks</a><a href="#8-run-the-voice-server">8. Run the voice server</a><a href="#9-sign-in-tokens">9. Sign-in tokens</a><a href="#10-screens-you-havent-described">10. Screens you haven&#x27;t described</a><a href="#large-apps">Large apps</a><a href="#tips-for-good-results">Tips for good results</a></nav>
+</div>
+<script src="../assets/search-index.js"></script><script src="../assets/docs.js"></script>
+</body></html>

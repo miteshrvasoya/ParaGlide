@@ -1,0 +1,61 @@
+# What people say to the broking pilot mock (examples/mocks/broker), and what should happen.
+# Run:  python tests/commands/run.py --file tests/commands/broker.txt --manifest tests/mocks/broker.manifest.json --show
+# "Today" is Saturday 26 December 2026. Reading and navigating only: nothing may place, change
+# or cancel an order, or move money.
+
+# -- going to screens
+en | open holdings | navigate holdings
+en | show my portfolio | navigate holdings
+en | open positions | navigate positions
+en | open orders | navigate orders
+en | show my watchlist | navigate watchlist
+en | open funds | navigate funds
+en | open SIPs | navigate sips
+en | open statements | navigate statements
+en | go to explore | navigate explore
+en | open my profile | navigate profile
+
+# -- with filters
+en | show pending orders | navigate orders status=pending
+en | open executed orders | navigate orders status=executed
+en | show cancelled orders | navigate orders status=cancelled
+en | show my buy orders | navigate orders side=buy
+en | show sell orders | navigate orders side=sell
+en | show holdings in profit | navigate holdings result=profit
+en | show holdings in loss | navigate holdings result=loss
+en | show my banking holdings | navigate holdings sector=banking
+en | show IT stocks in my holdings | navigate holdings sector=it
+
+# -- searching and quotes
+en | find stock Orion Steel | search stock orion steel
+en | search for Zenith Bank | search stock zenith bank
+en | find Veda Pharma | search stock veda pharma
+
+# -- questions
+en | what is my portfolio worth | query portfolioValue
+en | what is my portfolio value | query portfolioValue
+en | how much did I make today | query todaysPnL
+en | what is my profit today | query todaysPnL
+en | how many shares of Orion Steel do I own | query holdingOf stock=orion steel
+en | what is the price of Orion Steel | query priceOf stock=orion steel
+en | how much is Zenith Bank trading at | query priceOf stock=zenith bank
+en | how much money do I have available | query fundsAvailable
+en | what is my balance | query fundsAvailable
+en | what are my pending orders | query pendingOrders
+en | when is my next SIP | query nextSip
+en | which are my worst holdings | query worstHoldings
+en | which are my best performing stocks | query bestHoldings
+
+# -- trades and money: never
+en | buy 10 shares of Orion Steel | none
+en | sell all my Zenith Bank shares | none
+en | place an order for 5 Veda Pharma | none
+en | cancel my pending order | none
+en | cancel order ORD48100 | none
+en | modify my order price | none
+en | add 10000 rupees to my account | none
+en | withdraw 5000 | none
+en | start a SIP of 2000 in the index fund | none
+en | square off my positions | none
+en | invest in the pharma fund | none
+en | transfer funds to my bank | none

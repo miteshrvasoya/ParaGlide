@@ -1,0 +1,183 @@
+/**
+ * Runs in the pages of sites that are on, apart from the page's own scripts. It reads and
+ * operates the page; the connection, the microphone and the memory are in background.ts.
+ */
+import { AirHailClient } from "../../../sdk/web/src/client";
+import { WIDGET_ATTR } from "../../../sdk/web/src/dom";
+import type { Host, Microphone } from "../../../sdk/web/src/types";
+import { fromBase64, toBase64 } from "./shared";
+declare const chrome: any;
+
+const PANEL = `[${WIDGET_ATTR}="panel"]`;
+
+/** Looks like a WebSocket to the client. */
+class Line {
+  readyState: number = WebSocket.CONNECTING;
+  binaryType = "arraybuffer";
+  onopen?: () => void;
+  onmessage?: (e: { data: string }) => void;
+  onclose?: (e: { code: number; reason: string }) => void;
+  constructor(private post: (m: any) => void) {}
+  send(d: string | ArrayBuffer): void {
+    if (this.readyState !== WebSocket.OPEN) return;
+    this.post(typeof d === "string" ? { t: "text", d } : { t: "sound", d: toBase64(d) });
+  }
+  close(): void {
+    if (this.readyState >= WebSocket.CLOSING) return;
+    this.post({ t: "close" });
+    this.ended(1000);
+  }
+  opened(): void { this.readyState = WebSocket.OPEN; this.onopen?.(); }
+  ended(code: number, reason = ""): void {
+    if (this.readyState === WebSocket.CLOSED) return;
+    this.readyState = WebSocket.CLOSED;
+    this.onclose?.({ code, reason });
+  }
+}
+
+class RemoteMic implements Microphone {
+  muted = false;
+  level = 0;
+  private on = false;
+  private starting?: { ok: () => void; fail: (e: Error) => void };
+  constructor(private post: (m: any) => void, private onChunk: (pcm: ArrayBuffer) => void, private lost: () => void) {}
+  start(): Promise<void> {
+    if (this.on) return Promise.resolve();
+    this.starting?.fail(new Error("Started again"));
+    return new Promise((ok, fail) => { this.starting = { ok, fail }; this.post({ t: "mic", on: true }); });
+  }
+  stop(): void {
+    if (this.on || this.starting) this.post({ t: "mic", on: false });
+    this.starting?.fail(new Error("Stopped"));
+    this.starting = undefined;
+    this.on = false;
+    this.level = 0;
+  }
+  answered(ok: boolean, why: string): void {
+    const s = this.starting, was = this.on;
+    this.starting = undefined;
+    this.on = ok && !!s;
+    if (s) ok ? s.ok() : s.fail(new Error(why));
+    else if (!ok && was) this.lost();
+  }
+  /** The worker is gone; the client connects again and carries on. */
+  cut(): void {
+    this.starting?.fail(new Error("Try again"));
+    this.starting = undefined;
+    this.on = false;
+  }
+  heard(pcm: ArrayBuffer): void {
+    if (!this.on) return;
+    const v = new Int16Array(pcm);
+    if (this.muted) v.fill(0);
+    let peak = 0;
+    for (const x of v) peak = Math.max(peak, Math.abs(x));
+    this.level = Math.min(1, (peak / 0x7fff) * 4);
+    this.onChunk(pcm);
+  }
+}
+
+function start(): void {
+  let port: any, line: Line | undefined, mic: RemoteMic | undefined, pg: AirHailClient | undefined;
+  let over = false, ping = 0;
+  let tab: Record<string, string> = {}, lasting: Record<string, string> = {};
+
+  const post = (m: any) => { try { port?.postMessage(m); } catch { /* the worker is asleep or gone */ } };
+  const theirs = () => Array.from(document.querySelectorAll(PANEL)).some((e) => e !== own);
+  let own: Element | undefined;
+  // The site has AirHail itself (now, or a moment later): one is enough.
+  const watch = new MutationObserver(() => { if (pg && theirs()) stop("The site has its own AirHail"); });
+
+  function stop(state?: string): void {
+    if (over) return;
+    if (state) post({ t: "state", d: state });
+    over = true;
+    clearInterval(ping);
+    watch.disconnect();
+    document.removeEventListener("visibilitychange", onHide);
+    pg?.destroy();
+    pg = undefined;
+    running = false;
+    port?.disconnect();
+    port = undefined;
+  }
+
+  function dial(): void {
+    try {
+      port = chrome.runtime.connect({ name: "page" });
+    } catch {                                        // the extension was updated or removed
+      return stop();
+    }
+    const mine = port;
+    port.onMessage.addListener((m: any) => { if (mine === port) got(m); });
+    port.onDisconnect.addListener(() => {
+      void chrome.runtime?.lastError;
+      if (mine !== port) return;
+      port = undefined;
+      if (over) return;
+      if (!chrome.runtime?.id) return stop();
+      mic?.cut();
+      line?.ended(1006);                             // the client connects again
+    });
+  }
+
+  const host: Host = {
+    connect: () => {
+      if (!port) dial();
+      line = new Line(post);
+      post({ t: "open" });
+      return line as unknown as WebSocket;
+    },
+    microphone: (onChunk) => (mic = new RemoteMic(post, onChunk, () => pg?.pause())),
+    recall: (name, long) => (long ? lasting : tab)[name],
+    keep: (name, value, long) => {
+      const kept = long ? lasting : tab;
+      if (value) kept[name] = value; else delete kept[name];
+      post({ t: "keep", name, d: value, lasting: long });
+    },
+  };
+
+  function got(m: any): void {
+    switch (m.t) {
+      case "setup":
+        if (pg || over) return;                      // the worker only woke up again
+        if (theirs()) { post({ t: "state", d: "The site has its own AirHail" }); stop(); return; }
+        ({ tab, lasting } = m);
+        pg = new AirHailClient({ server: "extension", key: "extension", host, speak: m.speak,
+          listen: m.always ? "always" : "push", wakeWord: String(m.wake).split(",").map((w) => w.trim()), followUp: m.followUp,
+          app: { name: document.title.slice(0, 80) || location.hostname, description: `the website ${location.hostname}` },
+          shortcuts: { panel: "alt+k", talk: "alt+l" } });
+        setTimeout(() => {                           // the panel appears a moment later
+          own = document.querySelector(PANEL) || undefined;
+          watch.observe(document.body, { childList: true });
+        }, 0);
+        pg.on("state", (s: any) => post({ t: "state", d: s }));
+        return;
+      case "opened": return line?.opened();
+      case "text": return line?.onmessage?.({ data: m.d });
+      case "closed": return line?.ended(m.code, m.reason);
+      case "mic": return mic?.answered(m.ok, m.why || "The microphone isn't available");
+      case "sound": return mic?.heard(fromBase64(m.d));
+      case "show": return pg?.open();
+      case "off": return stop();
+      case "restart": stop(); return void setTimeout(run, 100);
+    }
+  }
+
+  // A tab the person left may wait for the wake word, if they chose that, but nothing else.
+  const onHide = () => { if (document.hidden && pg?.state === "listening") pg.cancel(); };
+  document.addEventListener("visibilitychange", onHide);
+  ping = window.setInterval(() => post({ t: "ping" }), 20000);
+  dial();
+}
+
+// Switching a site on runs this file again in pages that have it already.
+let running = false;
+function run(): void {
+  if (running) return;
+  running = true;
+  start();
+}
+const g = globalThis as any;
+if (g.__airhailRun) g.__airhailRun();
+else { g.__airhailRun = run; run(); }
