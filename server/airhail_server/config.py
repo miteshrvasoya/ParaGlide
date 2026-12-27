@@ -56,6 +56,10 @@ class Settings:
     # The person who runs the server: makes apps, keys and allowed addresses in the dashboard
     # (python -m airhail_server --new-operator). Empty = nobody can, and keys come from .env only.
     operator: str = ""
+    # Kept in step with the apps made in the dashboard (keystore.py): apps whose own admin switched
+    # voice off, and the most commands an app may give in a calendar month (0 or missing = no limit).
+    paused: set[str] = field(default_factory=set)
+    monthly_limits: dict[str, int] = field(default_factory=dict)
     keys_file: str = ":memory:"         # apps made in the dashboard; from_env() sets a real file
     stats_days: float = 90              # how long its numbers are kept; 0 = keep none
     stats_file: str = ":memory:"        # from_env() sets a real file

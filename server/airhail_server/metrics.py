@@ -7,6 +7,7 @@ for commands that failed. People are stored as a scrambled id, to be able to cou
 
 from __future__ import annotations
 
+import calendar
 import hashlib
 import hmac
 import secrets
@@ -23,7 +24,7 @@ RANGES = (1, 7, 30, 90)
 
 # How a command ended, when it didn't simply work.
 CANCELLED = {"declined", "stopped", "unanswered", "page_closed"}
-FAILED = {"model_down", "unable", "not_understood", "confused", "gave_up", "app_error", "server_error",
+FAILED = {"paused", "over_limit", "model_down", "unable", "not_understood", "confused", "gave_up", "app_error", "server_error",
           "too_many", "too_long", "speech_busy", "speech_failed", "misheard"}
 # Also possible, on commands that worked: nothing_found, words_only.
 # "unheard" is a recording without speech. It isn't a command and isn't in the success rate.
@@ -66,6 +67,7 @@ class Stats:
         self._warned = False
         self._refused: OrderedDict[tuple, float] = OrderedDict()
         self._thread = ThreadPoolExecutor(1, thread_name_prefix="stats")
+        self._month: dict[str, tuple[float, int]] = {}
 
     @property
     def on(self) -> bool:
@@ -138,6 +140,25 @@ class Stats:
         self._thread.shutdown()
 
     # -- reading ------------------------------------------------------------------
+    def month_count(self, app: str) -> int:
+        """Commands this calendar month (UTC), not counting recordings with no speech. Looked up at
+        most every 30 seconds per app: it is asked at every command."""
+        now = self.clock()
+        known = self._month.get(app)
+        if known and now - known[0] < 30:
+            return known[1]
+        if not self.on:
+            return 0
+        n = self._thread.submit(self._month_count, app, now).result()
+        self._month[app] = (now, n)
+        return n
+
+    def _month_count(self, app: str, now: float) -> int:
+        t = time.gmtime(now)
+        start = calendar.timegm((t.tm_year, t.tm_mon, 1, 0, 0, 0))
+        return self._open().execute("SELECT COUNT(*) FROM commands WHERE app = ? AND at >= ? "
+                                    "AND result != 'unheard'", (app, start)).fetchone()[0]
+
     def summary(self, app: str, days: int = 7, tz_minutes: int = 0) -> dict:
         """Everything the dashboard shows about one app. tz_minutes: the viewer's offset from UTC."""
         return self._thread.submit(self._summary, app, days, tz_minutes * 60).result()

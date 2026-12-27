@@ -109,6 +109,19 @@ class AppChanges(BaseModel):
     name: str | None = Field(default=None, max_length=200)
     origins: list[str] | None = Field(default=None, max_length=50)
     disabled: bool | None = None
+    monthly_limit: int | None = Field(default=None, ge=0, le=10_000_000)
+
+
+class Confirm(BaseModel):
+    password: str = Field(max_length=200)
+
+
+class MyOrigins(Confirm):
+    origins: list[str] = Field(max_length=50)
+
+
+class Voice(BaseModel):
+    on: bool
 
 
 def add_dashboard(app: FastAPI, settings: Settings, stats: Stats, store: KeyStore | None = None) -> None:
@@ -195,7 +208,8 @@ def add_dashboard(app: FastAPI, settings: Settings, stats: Stats, store: KeyStor
         same_site(request)
         operator(request)
         try:
-            return JSONResponse(store.update(key, body.name, body.origins, body.disabled), headers=HEADERS)
+            return JSONResponse(store.update(key, body.name, body.origins, body.disabled, body.monthly_limit),
+                                headers=HEADERS)
         except StoreError as e:
             raise refuse_bad(e) from None
 
@@ -226,6 +240,104 @@ def add_dashboard(app: FastAPI, settings: Settings, stats: Stats, store: KeyStor
         except StoreError as e:
             raise refuse_bad(e) from None
         return JSONResponse({"ok": True}, headers=HEADERS)
+
+    # -- an app's own admin: its setup, its connection check, its voice switch -----------
+    def mine(request: Request) -> tuple[str, dict]:
+        """The signed-in app, and its entry in the store. Apps set in .env are read-only here."""
+        key = who(request)
+        if store is None:
+            raise HTTPException(409, "apps are not managed on this server")
+        try:
+            return key, store.get(key)
+        except StoreError:
+            raise HTTPException(409, "This app's settings are in the server's .env. Ask whoever runs the server to change them.") from None
+
+    def again(request: Request, key: str, password: str) -> None:
+        """Changes that could lock people out or leak a secret need the password again."""
+        if not signed_in.may_try(request.client.host if request.client else ""):
+            raise HTTPException(429, "too many tries")
+        stored = settings.admins.get(key)
+        if not stored or not password_ok(password, stored):
+            raise HTTPException(403, "That password isn't right.")
+
+    def checks(key: str, a: dict) -> list[dict]:
+        """What the customer should look at, in the order they would do it. state: ok, todo, wrong."""
+        h = store.health(key)
+        out = []
+        seen = h["last_ok"]
+        if seen:
+            out.append({"id": "connected", "state": "ok", "title": "A page connected with this key",
+                        "detail": f"Last seen {date_text(seen)}."})
+        else:
+            bad = next((r for r in h["refused"] if r["result"] == "bad_origin"), None)
+            out.append({"id": "connected", "state": "wrong" if bad else "todo", "title": "A page connected with this key",
+                        "detail": (f"A page at {bad['origin'] or 'an unknown address'} tried and was refused: add that address "
+                                   "to the allowed addresses below.") if bad else
+                        "No page has connected in the last 7 days. Add the SDK with your key to a page and open it."})
+        if a["signed"]:
+            token = next((r for r in h["refused"] if r["result"] == "bad_token"), None)
+            out.append({"id": "tokens", "state": "wrong" if token and not seen else "ok" if seen else "todo",
+                        "title": "Your backend signs sign-in tokens correctly",
+                        "detail": (f"A token was refused: {token['detail']}. Check the secret, the app key in `aud` and the expiry."
+                                   if token else "Pages with a valid token connect." if seen
+                                   else "Not tested yet: your backend signs a token for each user and the page passes it as getToken.")})
+        d = h["described"]
+        told = d and (d["screens"] + d["queries"] + d["actions"] + d["tasks"] + d["searches"])
+        out.append({"id": "described", "state": "ok" if told else "todo", "title": "Your app told AirHail what it can do",
+                    "detail": (f"{d['screens']} screens, {d['queries']} questions, {d['actions']} actions, {d['tasks']} tasks, "
+                               f"{d['searches']} searches." if told else
+                               "Nothing is registered yet, so AirHail can only read your menus. Register your main screens and questions.")})
+        out.append({"id": "names", "state": "ok" if d and d["names"] else "todo", "title": "Names are supplied for speech",
+                    "detail": (f"{d['names']} names (customers, products, cities).") if d and d["names"] else
+                    "Give the names people say (customers, products, cities) as `vocabulary`. Words not on the list are checked with the person first."})
+        worked = stats.summary(key, 90)["totals"]["worked"] if stats.on else 0
+        out.append({"id": "worked", "state": "ok" if worked else "todo", "title": "A voice command worked",
+                    "detail": f"{worked:,} commands have worked." if worked else "Say or type a command in your page to try it."})
+        return out
+
+    def date_text(at: float) -> str:
+        ago = time.time() - at
+        return "just now" if ago < 90 else f"{int(ago // 60)} minutes ago" if ago < 3600 else \
+            f"{int(ago // 3600)} hours ago" if ago < 86400 else f"{int(ago // 86400)} days ago"
+
+    @app.get("/admin/api/my/app", include_in_schema=False)
+    def my_app(request: Request):
+        key = who(request)
+        try:
+            a = store.get(key) if store else None
+        except StoreError:
+            a = None
+        base = a or {"key": key, "name": key, "origins": settings.keys.get(key, []), "signed": key in settings.secrets,
+                     "paused": False, "disabled": False, "monthly_limit": 0, "created": None}
+        limit = base["monthly_limit"]
+        return JSONResponse({**base, "source": "dashboard" if a else "env", "used_this_month": stats.month_count(key) if stats.on else None,
+                             "checks": checks(key, base) if store else [], "changes": store.audit(20, key) if a else []},
+                            headers=HEADERS)
+
+    @app.patch("/admin/api/my/origins", include_in_schema=False)
+    def my_origins(body: MyOrigins, request: Request):
+        same_site(request)
+        key, _ = mine(request)
+        again(request, key, body.password)
+        try:
+            return JSONResponse(store.update(key, origins=body.origins, by="customer"), headers=HEADERS)
+        except StoreError as e:
+            raise refuse_bad(e) from None
+
+    @app.post("/admin/api/my/rotate-secret", include_in_schema=False)
+    def my_rotate(body: Confirm, request: Request):
+        same_site(request)
+        key, a = mine(request)
+        if not a["signed"]:
+            raise HTTPException(409, "This app doesn't use sign-in tokens, so it has no secret.")
+        again(request, key, body.password)
+        return JSONResponse({"secret": store.rotate_secret(key, by="customer")}, headers=HEADERS)
+
+    @app.post("/admin/api/my/voice", include_in_schema=False)
+    def my_voice(body: Voice, request: Request):
+        same_site(request)
+        key, _ = mine(request)
+        return JSONResponse(store.set_paused(key, not body.on), headers=HEADERS)
 
     @app.get("/admin/api/summary", include_in_schema=False)
     def summary(request: Request, days: int = 7, tz: int = 0, app: str = ""):

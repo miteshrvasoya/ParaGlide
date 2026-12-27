@@ -31,7 +31,16 @@ CREATE TABLE IF NOT EXISTS apps (
   admin_hash TEXT NOT NULL DEFAULT '', disabled INTEGER NOT NULL DEFAULT 0,
   created REAL NOT NULL, changed REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS audit (at REAL NOT NULL, action TEXT NOT NULL, key TEXT NOT NULL, note TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS seen (at REAL NOT NULL, key TEXT NOT NULL, result TEXT NOT NULL, origin TEXT NOT NULL DEFAULT '',
+  detail TEXT NOT NULL DEFAULT '');
+CREATE INDEX IF NOT EXISTS seen_key_at ON seen (key, at);
+CREATE TABLE IF NOT EXISTS described (key TEXT PRIMARY KEY, at REAL NOT NULL, origin TEXT NOT NULL, screens INTEGER NOT NULL,
+  queries INTEGER NOT NULL, actions INTEGER NOT NULL, tasks INTEGER NOT NULL, searches INTEGER NOT NULL, names INTEGER NOT NULL);
 """
+# Added after the first version: databases made then get these columns when they are opened.
+NEW_COLUMNS = (("paused", "INTEGER NOT NULL DEFAULT 0"), ("monthly_limit", "INTEGER NOT NULL DEFAULT 0"))
+SEEN_KEEP = 200                 # connection records kept per app
+SEEN_EVERY = {"ok": 600, "other": 60}      # seconds between two records of the same kind
 
 
 def hash_password(password: str) -> str:
@@ -96,6 +105,12 @@ class KeyStore:
         self._db = sqlite3.connect(file, check_same_thread=False, timeout=10)
         self._db.row_factory = sqlite3.Row
         self._db.executescript(SCHEMA)
+        have = {r["name"] for r in self._db.execute("PRAGMA table_info(apps)")}
+        for name, kind in NEW_COLUMNS:
+            if name not in have:
+                self._db.execute(f"ALTER TABLE apps ADD COLUMN {name} {kind}")
+        self._db.commit()
+        self._noted: dict[tuple[str, str], float] = {}
         self._load()
 
     # -- keeping Settings in step ------------------------------------------------
@@ -109,10 +124,15 @@ class KeyStore:
         s, key = self.settings, r["key"]
         if key in self.fixed:
             return
-        for table in (s.keys, s.secrets, s.admins):
+        for table in (s.keys, s.secrets, s.admins, s.monthly_limits):
             table.pop(key, None)
+        s.paused.discard(key)
         if r["disabled"]:
             return
+        if r["paused"]:
+            s.paused.add(key)
+        if r["monthly_limit"]:
+            s.monthly_limits[key] = r["monthly_limit"]
         s.keys[key] = json.loads(r["origins"])
         if r["secret"]:
             s.secrets[key] = r["secret"]
@@ -120,8 +140,9 @@ class KeyStore:
             s.admins[key] = r["admin_hash"]
 
     def _forget(self, key: str) -> None:
-        for table in (self.settings.keys, self.settings.secrets, self.settings.admins):
+        for table in (self.settings.keys, self.settings.secrets, self.settings.admins, self.settings.monthly_limits):
             table.pop(key, None)
+        self.settings.paused.discard(key)
 
     def _log(self, action: str, key: str, note: str = "") -> None:
         self._db.execute("INSERT INTO audit VALUES (?,?,?,?)", (time.time(), action, key, note[:200]))
@@ -138,6 +159,7 @@ class KeyStore:
     def _public(r: sqlite3.Row) -> dict:
         return {"key": r["key"], "name": r["name"], "origins": json.loads(r["origins"]), "source": "dashboard",
                 "signed": bool(r["secret"]), "has_admin": bool(r["admin_hash"]), "disabled": bool(r["disabled"]),
+                "paused": bool(r["paused"]), "monthly_limit": r["monthly_limit"],
                 "created": r["created"], "changed": r["changed"]}
 
     def list(self) -> list[dict]:
@@ -145,13 +167,15 @@ class KeyStore:
             rows = self._db.execute("SELECT * FROM apps ORDER BY created").fetchall()
         s = self.settings
         out = [{"key": k, "name": k, "origins": list(o), "source": "env", "signed": k in s.secrets,
-                "has_admin": k in s.admins, "disabled": False, "created": None, "changed": None}
+                "has_admin": k in s.admins, "disabled": False, "paused": False, "monthly_limit": 0,
+                "created": None, "changed": None}
                for k, o in s.keys.items() if k in self.fixed]
         return out + [self._public(r) for r in rows]
 
-    def audit(self, limit: int = 30) -> list[dict]:
+    def audit(self, limit: int = 30, key: str | None = None) -> list[dict]:
         with self._lock:
-            rows = self._db.execute("SELECT * FROM audit ORDER BY at DESC LIMIT ?", (limit,)).fetchall()
+            rows = (self._db.execute("SELECT * FROM audit WHERE key=? ORDER BY at DESC LIMIT ?", (key, limit))
+                    if key else self._db.execute("SELECT * FROM audit ORDER BY at DESC LIMIT ?", (limit,))).fetchall()
         return [dict(r) for r in rows]
 
     # -- changing ---------------------------------------------------------------
@@ -168,7 +192,8 @@ class KeyStore:
         with self._lock:
             if self._db.execute("SELECT COUNT(*) FROM apps").fetchone()[0] >= MAX_APPS:
                 raise StoreError(f"At most {MAX_APPS} apps.")
-            self._db.execute("INSERT INTO apps VALUES (?,?,?,?,?,0,?,?)",
+            self._db.execute("INSERT INTO apps (key, name, origins, secret, admin_hash, disabled, created, changed) "
+                             "VALUES (?,?,?,?,?,0,?,?)",
                              (key, name, json.dumps(origins), secret, hash_password(password), now, now))
             self._log("created", key, name)
             self._db.commit()
@@ -179,29 +204,45 @@ class KeyStore:
         with self._lock:
             return self._public(self._row(key))
 
-    def update(self, key: str, name=None, origins=None, disabled=None) -> dict:
+    def update(self, key: str, name=None, origins=None, disabled=None, monthly_limit=None, by: str = "operator") -> dict:
         with self._lock:
             r = self._row(key)
+            if monthly_limit is not None and not 0 <= int(monthly_limit) <= 10_000_000:
+                raise StoreError("The monthly limit is a number of commands from 0 (no limit) to 10,000,000.")
             new = {"name": check_name(name) if name is not None else r["name"],
                    "origins": json.dumps(check_origins(origins)) if origins is not None else r["origins"],
-                   "disabled": int(bool(disabled)) if disabled is not None else r["disabled"]}
-            self._db.execute("UPDATE apps SET name=?, origins=?, disabled=?, changed=? WHERE key=?",
-                             (new["name"], new["origins"], new["disabled"], time.time(), key))
+                   "disabled": int(bool(disabled)) if disabled is not None else r["disabled"],
+                   "limit": int(monthly_limit) if monthly_limit is not None else r["monthly_limit"]}
+            self._db.execute("UPDATE apps SET name=?, origins=?, disabled=?, monthly_limit=?, changed=? WHERE key=?",
+                             (new["name"], new["origins"], new["disabled"], new["limit"], time.time(), key))
             changes = [w for w, a, b in (("renamed", r["name"], new["name"]), ("origins changed", r["origins"], new["origins"]),
-                                         ("disabled" if new["disabled"] else "enabled", r["disabled"], new["disabled"]))
+                                         ("disabled" if new["disabled"] else "enabled", r["disabled"], new["disabled"]),
+                                         (f"monthly limit {new['limit'] or 'removed'}", r["monthly_limit"], new["limit"]))
                        if a != b]
-            self._log("updated", key, ", ".join(changes))
+            self._log("updated", key, ", ".join(changes) + (f" (by {by})" if by != "operator" else ""))
             self._db.commit()
             self._apply(self._row(key))
         return self.get(key)
 
-    def rotate_secret(self, key: str) -> str:
+    def set_paused(self, key: str, paused: bool, by: str = "customer") -> dict:
+        """The app's own admin switches voice off or on for all its users. Different from `disabled`,
+        which is the operator turning the whole app off."""
+        with self._lock:
+            r = self._row(key)
+            if bool(r["paused"]) != paused:
+                self._db.execute("UPDATE apps SET paused=?, changed=? WHERE key=?", (int(paused), time.time(), key))
+                self._log("voice paused" if paused else "voice resumed", key, f"by {by}")
+                self._db.commit()
+                self._apply(self._row(key))
+        return self.get(key)
+
+    def rotate_secret(self, key: str, by: str = "operator") -> str:
         """A new signing secret. Tokens made with the old one stop working at once."""
         secret = new_secret()
         with self._lock:
             self._row(key)
             self._db.execute("UPDATE apps SET secret=?, changed=? WHERE key=?", (secret, time.time(), key))
-            self._log("secret rotated", key)
+            self._log("secret rotated", key, "" if by == "operator" else f"by {by}")
             self._db.commit()
             self._apply(self._row(key))
         return secret
@@ -224,3 +265,49 @@ class KeyStore:
             self._log("deleted", key, r["name"])
             self._db.commit()
             self._forget(key)
+
+    # -- what the app's connections looked like, for the "is it working?" check ----------
+    def record_seen(self, key: str, result: str, origin: str = "", detail: str = "") -> None:
+        """A connection with this key: "ok", "bad_origin", "bad_token", "paused". Never what was said.
+        Not every time: an app with a thousand users would write a thousand rows a minute."""
+        now = time.time()
+        gap = SEEN_EVERY["ok" if result == "ok" else "other"]
+        mark = (key, f"{result}|{origin}")
+        if now - self._noted.get(mark, 0) < gap:
+            return
+        if len(self._noted) > 5000:
+            self._noted.clear()
+        self._noted[mark] = now
+        try:
+            with self._lock:
+                self._db.execute("INSERT INTO seen VALUES (?,?,?,?,?)", (now, key, result, origin[:200], detail[:200]))
+                self._db.execute("DELETE FROM seen WHERE key=? AND at NOT IN "
+                                 "(SELECT at FROM seen WHERE key=? ORDER BY at DESC LIMIT ?)", (key, key, SEEN_KEEP))
+                self._db.commit()
+        except sqlite3.Error:
+            pass                            # a note about a connection must never stop the connection
+
+    def record_described(self, key: str, origin: str, manifest: dict) -> None:
+        """How much of the app the page told us about, from its latest hello."""
+        counts = [sum(1 for s in manifest.get("screens", []) if not s.get("auto")), len(manifest.get("queries", [])),
+                  len(manifest.get("actions", [])), len(manifest.get("tasks", [])), len(manifest.get("search", [])),
+                  len(manifest.get("vocabulary") or [])]
+        try:
+            with self._lock:
+                self._db.execute("INSERT OR REPLACE INTO described VALUES (?,?,?,?,?,?,?,?,?)",
+                                 (key, time.time(), origin[:200], *counts))
+                self._db.commit()
+        except sqlite3.Error:
+            pass
+
+    def health(self, key: str, days: int = 7) -> dict:
+        since = time.time() - days * 86400
+        with self._lock:
+            ok = self._db.execute("SELECT MAX(at), COUNT(*) FROM seen WHERE key=? AND result='ok' AND at>=?",
+                                  (key, since)).fetchone()
+            refused = self._db.execute(
+                "SELECT result, origin, detail, MAX(at) AS last, COUNT(*) AS n FROM seen WHERE key=? AND result!='ok' "
+                "AND at>=? GROUP BY result, origin, detail ORDER BY last DESC LIMIT 10", (key, since)).fetchall()
+            d = self._db.execute("SELECT * FROM described WHERE key=?", (key,)).fetchone()
+        return {"last_ok": ok[0], "ok": ok[1], "refused": [dict(r) for r in refused],
+                "described": dict(d) if d else None}

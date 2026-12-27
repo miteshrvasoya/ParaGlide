@@ -18,6 +18,8 @@ const WHY = {
   speech_busy: ["Speech recognition was full", "Too many people spoke at once. A faster server helps."],
   misheard: ["Misheard", "AirHail asked “Did you say…?” and the person said no. Giving it your customers' and products' names helps."],
   speech_failed: ["Speech couldn't be turned into text", "The server's log has the details."],
+  paused: ["Voice was switched off", "Someone switched voice off for your app, so commands were refused."],
+  over_limit: ["Monthly limit reached", "Your app used all the voice commands in its plan for the month."],
 };
 const KINDS = { screen: "Screen", query: "Question", action: "Action", task: "Task", search: "Search", page: "Working on a page" };
 const PATHS = { fast: ["Instant", "matched without a language model"], model: ["Language model", "worked out by the model"] };
@@ -167,6 +169,8 @@ function draw(d) {
 
   const t = d.totals, ends = Object.fromEntries(d.reasons.map((r) => [r.reason, r.count])), facts = [];
   if (t.commands) facts.push(`${percent(t.voice / t.commands)} of commands were spoken, the rest typed.`);
+  const asked = (ends.unable || 0) + (ends.not_understood || 0);
+  if (asked) facts.push(`${times(asked, "request")} asked for something your app can't do, or that AirHail couldn't match to anything in it. If people ask often, add a screen or action for it.`);
   if (t.words_only) facts.push(`${times(t.words_only, "command")} got an answer in words only, with nothing opened or done. Counted as worked. The model marks its refusals as failed, but may miss some.`);
   if (t.nothing_found) facts.push(`${times(t.nothing_found, "search", "searches")} found nothing. Counted as worked.`);
   if (t.unheard) facts.push(`${times(t.unheard, "recording")} had no speech in ${t.unheard === 1 ? "it" : "them"}. Not counted as commands. Many of these can mean microphone trouble.`);
@@ -209,6 +213,7 @@ async function load() {
     $("board").hidden = false;
     $("back").hidden = !viewing;
     draw(d);
+    setup();
   } catch (e) {
     if (last) $("fresh").textContent = "Can't reach the voice server. Trying again…";
     else { door(); $("refused").textContent = "Can't reach the voice server."; }
@@ -251,8 +256,7 @@ async function problem(r) {
 }
 const lines = (text) => text.split("\n").map((x) => x.trim()).filter(Boolean);
 
-function reveal(title, values, note) {
-  const box = $("made");
+function reveal(title, values, note, box = $("made")) {
   box.replaceChildren(el("h2", {}, title), el("p", { class: "small" }, note),
     ...values.map(([name, value, why]) => el("div", {}, el("div", { class: "soft" }, name + (why ? ` · ${why}` : "")),
       el("div", { class: "value" }, el("code", {}, value),
@@ -275,7 +279,14 @@ function appCard(a) {
   const buttons = [act("View numbers", () => { viewing = a.key; load(); })];
   if (mine) {
     buttons.push(act("Change addresses", (b) => { edit.hidden = save.hidden = !edit.hidden; b.textContent = edit.hidden ? "Change addresses" : "Cancel"; }),
-      act(a.disabled ? "Turn on" : "Turn off", () => run(() => manage(), () => send("PATCH", `/admin/api/apps/${a.key}`, { disabled: !a.disabled }))));
+      act(a.disabled ? "Turn on" : "Turn off", () => run(() => manage(), () => send("PATCH", `/admin/api/apps/${a.key}`, { disabled: !a.disabled }))),
+      act("Monthly limit", () => {
+        const answer = prompt(`Most voice commands ${a.name} may give per month (0 = no limit)`, String(a.monthly_limit || 0));
+        if (answer === null) return;
+        const n = Number(answer);
+        if (!Number.isInteger(n) || n < 0) { note.textContent = "Give a whole number, 0 or more."; return; }
+        return run(() => manage(), () => send("PATCH", `/admin/api/apps/${a.key}`, { monthly_limit: n }));
+      }));
     if (a.signed) buttons.push(act("New secret", () => confirm(`Make a new secret for ${a.name}? Sign-in tokens made with the old one stop working at once, until your backend uses the new one.`)
       && run(async (r) => { reveal(`New secret for ${a.name}`, [["Secret", (await r.json()).secret, "only for your app's backend"]], "It isn't shown again."); manage(true); }, () => send("POST", `/admin/api/apps/${a.key}/rotate-secret`))));
     buttons.push(act("New dashboard password", () => confirm(`Make a new dashboard password for ${a.name}? The old one stops working.`)
@@ -287,7 +298,9 @@ function appCard(a) {
     el("div", { class: "top" }, el("b", {}, a.name), el("code", {}, a.key),
       el("span", { class: "badge" }, mine ? "made here" : "from .env"),
       el("span", { class: "badge" }, a.signed ? "signed tokens" : "no secret"),
-      a.disabled ? el("span", { class: "badge" }, "turned off") : null),
+      a.disabled ? el("span", { class: "badge" }, "turned off") : null,
+      a.paused ? el("span", { class: "badge" }, "voice paused by the customer") : null,
+      a.monthly_limit ? el("span", { class: "badge" }, `${number(a.monthly_limit)} commands a month`) : null),
     el("div", { class: "small" }, "Allowed from: ", ...a.origins.flatMap((o, i) => [i ? " · " : "", el("code", {}, o)])),
     mine ? el("div", { class: "small" }, `Made ${date(a.created, { day: "numeric", month: "short", year: "numeric" })}`
       + (a.has_admin ? "" : " · no dashboard password")) : el("div", { class: "small" }, "Set in the server's .env. Change it there."),
@@ -328,3 +341,87 @@ async function start() {
   load();
 }
 start();
+
+// -- an app's own setup (a customer signed in with their app key) -----------------------
+const SNIPPETS = {
+  "Script tag": (a) => `<script src="https://YOUR-AIRHAIL-SERVER/sdk/airhail.js"\n        data-key="${a.key}"${a.signed ? '\n        data-token="/airhail/token"' : ""}></script>\n<!-- your page then registers screens, questions and actions with AirHail.instance -->`,
+  React: (a) => `import { AirHailProvider, useAirHailScreens } from "@airhail/react";\n\n<AirHailProvider options={{ server: "https://YOUR-AIRHAIL-SERVER", key: "${a.key}"${a.signed ? ",\n  getToken: () => fetch(\"/airhail/token\").then((r) => r.text())" : ""} }}>\n  <App />\n</AirHailProvider>\n\n// in a component that is always there:\nuseAirHailScreens({ invoices: { title: "Invoices", open: (p) => navigate("/invoices") } });`,
+  Angular: (a) => `// main.ts\nbootstrapApplication(AppComponent, { providers: [\n  provideAirHail({ server: "https://YOUR-AIRHAIL-SERVER", key: "${a.key}"${a.signed ? ",\n    getToken: () => fetch(\"/airhail/token\").then((r) => r.text())" : ""} }),\n]});\n\n// in the root component's constructor:\nairhailScreen("invoices", { title: "Invoices", open: () => this.router.navigate(["/invoices"]) });`,
+  Vue: (a) => `app.use(AirHailPlugin, { server: "https://YOUR-AIRHAIL-SERVER", key: "${a.key}"${a.signed ? ",\n  getToken: () => fetch(\"/airhail/token\").then((r) => r.text())" : ""} });\n\n// in the root component's setup():\nuseAirHailScreens({ invoices: { title: "Invoices", open: () => router.push("/invoices") } });`,
+};
+let snippet = "Script tag";
+
+function copyButton(text) {
+  const b = el("button", { type: "button" }, "Copy");
+  b.onclick = async () => { try { await navigator.clipboard.writeText(text); b.textContent = "Copied"; } catch { b.textContent = "Select and copy it"; } };
+  return b;
+}
+
+async function setup() {
+  if (role !== "app" || viewing) return $("setup").hidden = true;
+  const r = await fetch("/admin/api/my/app");
+  if (!r.ok) return;
+  const a = await r.json(), mine = a.source === "dashboard";
+  $("setup").hidden = false;
+
+  // voice on or off, and the plan
+  $("s-state").textContent = a.paused ? "voice is off" : "voice is on";
+  $("s-voice").textContent = a.paused ? "Switch voice on" : "Switch voice off";
+  $("s-voice").hidden = !mine;
+  $("s-voice").onclick = async () => {
+    $("s-voice-note").textContent = "";
+    if (!a.paused && !confirm("Switch voice off for all your users? People already talking get a message that it is off.")) return;
+    const res = await send("POST", "/admin/api/my/voice", { on: a.paused });
+    if (res.ok) setup(); else $("s-voice-note").textContent = await problem(res);
+  };
+  const limit = a.monthly_limit, used = a.used_this_month;
+  $("s-use").textContent = used === null ? "Usage isn't being counted on this server."
+    : limit ? `${number(used)} of ${number(limit)} commands used this month.` : `${number(used)} commands this month. Your plan has no limit.`;
+  $("s-bar").hidden = !(limit && used !== null);
+  if (limit && used !== null) {
+    const share = Math.min(1, used / limit);
+    $("s-fill").style.width = `${Math.round(share * 100)}%`;
+    $("s-bar").className = "meter" + (share >= 0.9 ? " near" : "");
+    $("s-bar").setAttribute("aria-label", `${Math.round(share * 100)}% of the monthly limit used`);
+  }
+
+  // is it working?
+  const mark = { ok: "✓", wrong: "✕", todo: "○" };
+  $("s-checks").replaceChildren(...a.checks.map((c) => el("li", { class: c.state },
+    el("span", { class: "mark", "aria-label": { ok: "done", wrong: "problem", todo: "not yet" }[c.state] }, mark[c.state]),
+    el("div", {}, el("b", {}, c.title), el("div", { class: "small" }, c.detail)))));
+
+  // setup: key, addresses, secret
+  const password = el("input", { type: "password", autocomplete: "current-password", "aria-label": "Your dashboard password, to confirm a change" });
+  const note = el("p", { class: "refused", role: "alert" });
+  const edit = el("textarea", { rows: String(Math.max(2, a.origins.length)), spellcheck: "false", "aria-label": "Allowed addresses" });
+  edit.value = a.origins.join("\n");
+  const act = async (fn, after) => { note.textContent = ""; const res = await fn(); if (!res.ok) note.textContent = await problem(res); else await after(res); };
+  const save = el("button", { type: "button", class: "main" }, "Save addresses");
+  save.onclick = () => act(() => send("PATCH", "/admin/api/my/origins", { origins: lines(edit.value), password: password.value }), () => { password.value = ""; setup(); });
+  const rotate = el("button", { type: "button" }, "Make a new secret");
+  rotate.onclick = () => confirm("Make a new secret? Sign-in tokens made with the old one stop working at once, until your backend uses the new one.")
+    && act(() => send("POST", "/admin/api/my/rotate-secret", { password: password.value }),
+      async (res) => { password.value = ""; reveal("Your new secret", [["Secret", (await res.json()).secret, "only for your app's backend"]], "It isn't shown again.", $("made2")); setup(); });
+  $("s-setup").replaceChildren(
+    el("div", {}, el("div", { class: "soft" }, "App key · goes in your web page"), el("div", { class: "value" }, el("code", {}, a.key), copyButton(a.key))),
+    el("div", {}, el("div", { class: "soft" }, "Signing secret · only for your backend, never in a page or in Git"),
+      el("div", { class: "small" }, a.signed ? "You have one. It is shown only when it is made; make a new one if it is lost." : "This app doesn't use sign-in tokens.")),
+    ...(mine ? [
+      el("div", {}, el("label", { for: "x" }, "Addresses where it runs, one per line"), edit),
+      el("div", {}, el("div", { class: "soft" }, "Your dashboard password, to confirm a change"), password),
+      el("div", { class: "row" }, save, ...(a.signed ? [rotate] : [])), note]
+      : [el("p", { class: "small" }, `Allowed from: ${a.origins.join(", ")}. These are set in the server's .env: ask whoever runs the server to change them.`)]));
+  edit.id = "x";
+
+  // how to add it
+  $("s-tabs").replaceChildren(...Object.keys(SNIPPETS).map((name) => {
+    const b = el("button", { type: "button", "aria-pressed": String(name === snippet) }, name);
+    b.onclick = () => { snippet = name; setup(); };
+    return b;
+  }));
+  $("s-code").textContent = SNIPPETS[snippet](a);
+
+  $("s-changes").replaceChildren(a.changes.length ? table(["When", "What", "Details"], a.changes.map((c) => [
+    date(c.at, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }), c.action, c.note || "–"])) : none("No changes yet."));
+}

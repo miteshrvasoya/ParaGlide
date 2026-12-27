@@ -113,8 +113,9 @@ class Session:
     def __init__(self, ws: WebSocket, planner: Planner, transcriber=None, log=print,
                  memories: MemoryStore | None = None, key: str = "",
                  settings: Settings | None = None, limits: Limits | None = None,
-                 stats: Stats | None = None):
+                 stats: Stats | None = None, registry=None):
         self.ws = ws
+        self.registry = registry                   # notes how connections went, for the customer's check
         self.planner = planner
         self.transcriber = transcriber
         # Always-listening hears the whole room, so that part never leaves this computer.
@@ -245,6 +246,7 @@ class Session:
             try:
                 user, self.expires = check_token(data.get("token"), secret, self.key)
             except TokenError as e:
+                self.note("bad_token", str(e))
                 raise Refused(4403, f"sign-in token: {e}") from None
             who = json.dumps([self.key, "user", user])
         else:
@@ -255,6 +257,10 @@ class Session:
             if not self.limits.connect(who):
                 raise Refused(4429, "too many open connections")
             self.who = who
+
+    def note(self, result: str, detail: str = "") -> None:
+        if self.registry is not None:
+            self.registry.record_seen(self.key, result, self.ws.headers.get("origin") or "", detail)
 
     def check_expiry(self) -> None:
         if self.expires is not None and time.time() > self.expires + LEEWAY:
@@ -282,6 +288,9 @@ class Session:
             self.names, self.common = names_of(self.manifest), common_words(self.manifest)
             self.can_ask = bool(data.get("asks"))
             m = self.manifest
+            if self.registry is not None:
+                self.note("ok")
+                self.registry.record_described(self.key, self.ws.headers.get("origin") or "", m)
             self.log(f"[{self.id}] app {m['app']['name']!r}: {len(m['screens'])} screens, "
                      f"{len(m['queries'])} queries, {len(m['actions'])} actions, "
                      f"{len(m['tasks'])} tasks")
@@ -485,13 +494,17 @@ class Session:
             await self.send({"type": "error", "message": "busy with the last command"})
             return
         self.check_expiry()
-        refused = None
+        refused = why = None
         if len(text) > MAX_COMMAND:
             refused = "That's too long for one command."
+        elif self.key in self.settings.paused:
+            refused, why = "Voice is switched off for this app.", "paused"
+        elif (cap := self.settings.monthly_limits.get(self.key)) and self.stats.month_count(self.key) >= cap:
+            refused, why = "This app has used all its voice commands for the month.", "over_limit"
         elif not self.limits.command(self.who):
             refused = "That's a lot of commands. Please wait a moment and try again."
         if refused:
-            self.count(False, "too_long" if len(text) > MAX_COMMAND else "too_many",
+            self.count(False, why if why else "too_long" if len(text) > MAX_COMMAND else "too_many",
                        voice=spoken)
             await self.send({"type": "done", "ok": False, "say": refused, "path": "none"})
             return

@@ -160,11 +160,18 @@ def create_app(settings: Settings | None = None, llm=..., transcriber=..., log=p
     @app.websocket("/v1/session")
     async def session(ws: WebSocket, key: str = ""):
         await ws.accept()            # first, or the browser never learns the reason
-        if not settings.key_allows(key, ws.headers.get("origin")):
+        origin = ws.headers.get("origin") or ""
+        if not settings.key_allows(key, origin):
+            if key in settings.keys:                 # a known app, from an address it didn't list
+                store.record_seen(key, "bad_origin", origin)
             await ws.close(code=4401, reason="unknown key or origin not allowed")
             return
+        if key in settings.paused:
+            store.record_seen(key, "paused", origin)
+            await ws.close(code=4403, reason="voice is switched off for this app")
+            return
         await Session(ws, planner, transcriber, log, memories, key, settings, limits,
-                      stats).serve()
+                      stats, registry=store).serve()
 
     if settings.demo:
         demo = ROOT / "examples" / "business-app"
