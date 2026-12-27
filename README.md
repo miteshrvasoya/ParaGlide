@@ -32,6 +32,12 @@ Copy-Item .env.example .env
 Put a free Gemini key (https://aistudio.google.com/apikey) in `.env` as `GEMINI_API_KEY=...`.
 Without a key, instant commands still work. Only the harder ones need a model.
 
+The voice server keeps its data in PostgreSQL. With Docker running, start the local one:
+
+```powershell
+docker compose up -d db
+```
+
 ```powershell
 .\.venv\Scripts\python.exe -m airhail_server
 ```

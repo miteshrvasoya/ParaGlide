@@ -13,6 +13,9 @@ Messages from the SDK (JSON text frames, plus binary frames of 16 kHz PCM audio)
     cancel       {}                                 stop the current command
     context      {context}                          the screen changed (between commands)
 
+The extension, for a signed-in customer, also sends `site` with hello, gets `target` with a call for a
+learned screen or button (learned.py), and reports in `used` which ways of finding things worked.
+
 Messages to the SDK:
     ready        {session, stt, llm, protocol, resume: token, resumed: bool,
                   history: [{text, say}],       (history only when resumed)
@@ -50,6 +53,7 @@ from airhail_core import words as lang
 from airhail_core.planner import Outcome, Planner
 from airhail_core.stt import wake_matcher
 
+from . import learned
 from .auth import LEEWAY, TokenError, check_token
 from .config import Settings
 from .limits import Bucket, Limits
@@ -113,7 +117,10 @@ class Session:
     def __init__(self, ws: WebSocket, planner: Planner, transcriber=None, log=print,
                  memories: MemoryStore | None = None, key: str = "",
                  settings: Settings | None = None, limits: Limits | None = None,
-                 stats: Stats | None = None, registry=None):
+                 stats: Stats | None = None, registry=None, model=None):
+        self.model = model                         # what was learned about sites, for personal accounts
+        self.targets: dict = {}                    # (tool, id) -> where a learned screen or button is
+        self.locatable: dict = {}
         self.ws = ws
         self.registry = registry                   # notes how connections went, for the customer's check
         self.planner = planner
@@ -242,7 +249,13 @@ class Session:
     def sign_in(self, data: dict) -> None:
         """Work out who this is, from the signed token if the app key has a secret."""
         secret = self.settings.secrets.get(self.key)
-        if secret:
+        if self.key in self.settings.personal:
+            token = str(data.get("token") or "")
+            if self.model is None or self.model.token_workspace(token) != "app:" + self.key:
+                self.note("bad_token", "extension not signed in")
+                raise Refused(4403, "sign-in token: sign the AirHail extension in again")
+            who = json.dumps([self.key, "user", "me"])
+        elif secret:
             try:
                 user, self.expires = check_token(data.get("token"), secret, self.key)
             except TokenError as e:
@@ -257,6 +270,37 @@ class Session:
             if not self.limits.connect(who):
                 raise Refused(4429, "too many open connections")
             self.who = who
+
+    async def add_learned(self, site: str) -> None:
+        """For a signed-in customer: add what was learned about the site they are on."""
+        self.targets, self.locatable = {}, {}
+        if self.model is None or self.key not in self.settings.personal or "://" not in site:
+            return
+        workspace, host = "app:" + self.key, site.split("://", 1)[1]
+
+        def build():
+            product = self.model.product_for_host(host, workspace)
+            return self.model.release(product, workspace) if product else None
+        try:
+            release = await asyncio.get_running_loop().run_in_executor(None, build)
+            if release:
+                self.manifest, self.targets = learned.merge(self.manifest, release)
+                self.locatable = learned.locatable(self.targets)
+        except Exception as e:                     # the page's own description still works
+            self.log(f"[{self.id}] what was learned can't be used: {type(e).__name__}: {e}")
+
+    def report_locators(self, used) -> None:
+        outcomes = []
+        for u in (used if isinstance(used, list) else [])[:40]:
+            if isinstance(u, dict) and isinstance(u.get("locator"), dict) and isinstance(u.get("element"), int):
+                locator = learned.spec(u["locator"])
+                if locator in self.locatable.get(u["element"], ()):
+                    outcomes.append((u["element"], locator, bool(u.get("ok"))))
+        if outcomes:
+            try:
+                self.model.record_outcomes("app:" + self.key, outcomes)
+            except Exception as e:
+                self.log(f"[{self.id}] outcomes not saved: {type(e).__name__}")
 
     def note(self, result: str, detail: str = "") -> None:
         if self.registry is not None:
@@ -275,6 +319,7 @@ class Session:
             except protocol.ManifestError as e:
                 await self.send({"type": "error", "message": f"manifest: {e}"})
                 return
+            await self.add_learned(str(data.get("site") or ""))
             try:
                 self.today = date.fromisoformat(str(data.get("today"))[:10])
             except ValueError:
@@ -339,6 +384,7 @@ class Session:
         elif kind == "result":
             fut = self.pending.pop(str(data.get("id")), None)
             if fut and not fut.done():
+                self.report_locators(data.get("used"))
                 fut.set_result({"ok": bool(data.get("ok")), "data": data.get("data"),
                                 "error": data.get("error"),
                                 "declined": bool(data.get("declined"))})
@@ -550,7 +596,11 @@ class Session:
         after = await page.next_page(run)
         if after is None:
             return r
-        look = await after.call("look", {}, False, timeout=8)
+        # A learned call may still have its question to ask on the new page: give the person time.
+        asking = confirm and self.target_of(tool, args) is not None
+        look = await after.call("look", {}, False, timeout=CONFIRM_TIMEOUT if asking else 8)
+        if look.get("declined"):
+            return look
         if not r.get("left") and after.page == page.page:
             # Only the connection dropped. Nobody can say whether it was done.
             return {**look, "ok": False, "error": "the connection was lost; check on the screen "
@@ -567,6 +617,9 @@ class Session:
         problem = data.pop("problem", None) if isinstance(data, dict) else None
         return {**look, "ok": not problem, "error": problem}
 
+    def target_of(self, tool: str, args: dict) -> dict | None:
+        return self.targets.get((tool, str(args.get("screen") or args.get("name") or "")))
+
     def about(self, tool: str, args: dict) -> tuple[str, str]:
         """What a call is about, for the dashboard: (kind, title). Only titles the app declared:
         those read off a page could contain anything, such as a customer's name."""
@@ -578,7 +631,8 @@ class Session:
         if kind == "page":
             return kind, ""
         item = protocol.find(self.manifest, group, str(args.get("screen") or args.get("name") or ""))
-        return kind, "" if not item or item.get("auto") else str(item.get("title") or "")
+        private = not item or item.get("auto") or self.target_of(tool, args)      # read off their site
+        return kind, "" if private else str(item.get("title") or "")
 
     def count(self, ok: bool, reason: str = "", **details) -> None:
         self.stats.record(self.key, self.who, ok, reason, **details)
@@ -588,11 +642,13 @@ class Session:
         """Have this page do something and wait for the outcome."""
         cid = f"c{next(self._ids)}"
         fut = self.pending[cid] = self.loop.create_future()
-        if tool == "navigate":
+        target = self.target_of(tool, args)
+        if tool == "navigate" or target:           # it may open another page
             self.navigating.add(cid)
         try:
             await self.send({"type": "call", "id": cid, "tool": tool, "args": args,
-                             "confirm": confirm, **({"names": names} if names else {})})
+                             "confirm": confirm, **({"names": names} if names else {}),
+                             **({"target": target} if target else {})})
             return await asyncio.wait_for(
                 fut, timeout or (CONFIRM_TIMEOUT if confirm else CALL_TIMEOUT))
         except asyncio.TimeoutError:

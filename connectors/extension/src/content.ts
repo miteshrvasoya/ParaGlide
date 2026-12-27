@@ -6,6 +6,7 @@ import { AirHailClient } from "../../../sdk/web/src/client";
 import { WIDGET_ATTR } from "../../../sdk/web/src/dom";
 import type { Host, Microphone } from "../../../sdk/web/src/types";
 import { fingerprint, observe } from "./capture";
+import { runner } from "./execute";
 import { fromBase64, toBase64 } from "./shared";
 declare const chrome: any;
 
@@ -124,6 +125,7 @@ function start(): void {
   }
 
   const host: Host = {
+    run: (call, ask) => runner(host)(call, ask),
     connect: () => {
       if (!port) dial();
       line = new Line(post);

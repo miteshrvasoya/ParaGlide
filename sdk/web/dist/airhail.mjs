@@ -2422,6 +2422,11 @@ var AirHailClient = class {
   async execute(call) {
     const { tool, args = {}, confirm, names: names2 } = call;
     try {
+      const done = await this.opts.host?.run?.(call, (q) => this.ask(q));
+      if (done) {
+        const context = (await this.after()).data.context;
+        return { ...done, data: { context, ...done.ok || done.declined ? {} : { problem: done.error } } };
+      }
       switch (tool) {
         case "navigate":
           return await this.navigate(args.screen, args.params || {});
@@ -2463,9 +2468,9 @@ var AirHailClient = class {
           if (!p) return r;
           this.keep("pending", JSON.stringify({ ...p, tries: p.tries + 1 }));
           const problem2 = await this.filterFound(p);
-          const done = await this.after();
+          const done2 = await this.after();
           this.keep("pending");
-          return problem2 ? { ...done, data: { ...done.data, problem: problem2 } } : done;
+          return problem2 ? { ...done2, data: { ...done2.data, problem: problem2 } } : done2;
         }
         case "fill": {
           const el = byRef(args.ref);

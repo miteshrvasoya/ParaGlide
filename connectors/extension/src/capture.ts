@@ -12,7 +12,7 @@ const ROLES: Record<string, string> = { BUTTON: "button", A: "link", SELECT: "co
 const KIND: Record<string, string> = { select: "choice", choice: "choice", radio: "radio", checkbox: "checkbox", switch: "checkbox",
   search: "search", text: "text", textarea: "textarea", number: "number", date: "date", email: "email", tel: "tel" };
 
-function roleOf(el: HTMLElement): string {
+export function roleOf(el: HTMLElement): string {
   const explicit = el.getAttribute("role");
   if (explicit) return explicit;
   if (el.tagName === "INPUT") {

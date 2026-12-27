@@ -6,7 +6,7 @@ import { FailureList } from "@/components/FailureList";
 import { Tiles } from "@/components/Tiles";
 import { usePortal, useSummary } from "@/components/data";
 import { Bars, Card, Empty, Meter } from "@/components/ui";
-import { number, times } from "@/lib/format";
+import { number, times, when } from "@/lib/format";
 import { thing, KINDS } from "@/lib/why";
 
 export default function Overview() {
@@ -48,6 +48,18 @@ export default function Overview() {
       )}
 
       {d && <Tiles d={d} />}
+
+      <Card title="Your integration" aside={<Link href="/setup" className="small">Setup</Link>}>
+        <ul className="facts">
+          <li>Allowed addresses: {app.origins.map((o) => <code key={o} style={{ marginRight: 8 }}>{o}</code>)}</li>
+          <li>Sign-in tokens: <b>{app.signed ? "on, each person is counted" : "off, computers are counted"}</b></li>
+          <li>Last page connected: <b>{app.integration.last_connected ? when(app.integration.last_connected) : "not in the last 7 days"}</b></li>
+          <li>Your app described: {app.integration.described
+            ? <b>{app.integration.described.screens} screens, {app.integration.described.queries} questions, {app.integration.described.actions} actions, {app.integration.described.tasks} tasks</b>
+            : <b>nothing yet</b>}</li>
+          <li>People using AirHail in these 7 days: <b>{d ? number(d.totals.people) : "–"}</b></li>
+        </ul>
+      </Card>
 
       <Card title="Commands per day" aside={<Legend />}>
         {d ? <Chart d={d} /> : <Empty>Loading…</Empty>}

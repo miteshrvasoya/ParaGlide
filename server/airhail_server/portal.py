@@ -20,6 +20,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 from starlette.staticfiles import StaticFiles
 
+from .config import EXTENSION
 from .admin import HEADERS, LASTS, NOBODY, OPERATOR, SignIn, SignIns, password_ok, same_site
 from .config import Settings
 from .keystore import SIGNUP_RESERVE, KeyStore, StoreError, check_email
@@ -47,12 +48,17 @@ class MyOrigins(Confirm):
 
 
 class SignUp(BaseModel):
+    kind: str = Field(default="business", pattern="^(business|personal)$")
     owner: str = Field(max_length=200)
     email: str = Field(max_length=300)
-    name: str = Field(max_length=200)                  # the company or app
+    name: str = Field(default="", max_length=200)      # the company or app (business only)
     password: str = Field(max_length=200)
-    origins: list[str] = Field(max_length=50)
+    origins: list[str] = Field(default_factory=list, max_length=50)
     signed: bool = True
+
+
+class PortalSignIn(SignIn):
+    kind: str = Field(default="", pattern="^(business|personal|)$")     # which sign-in page they used
 
 
 class Voice(BaseModel):
@@ -95,6 +101,15 @@ def add_portal(app: FastAPI, settings: Settings, stats: Stats, store: KeyStore |
             return store.get(key) if store else None
         except StoreError:
             return None
+
+    def kind_of(key: str) -> str:
+        return "personal" if key in settings.personal else "business"
+
+    def business(request: Request) -> tuple[str, dict]:
+        key, a = mine(request)
+        if kind_of(key) != "business":
+            raise HTTPException(403, "That is a setting for business accounts.")
+        return key, a
 
     def mine(request: Request) -> tuple[str, dict]:
         key = who(request)
@@ -166,13 +181,15 @@ def add_portal(app: FastAPI, settings: Settings, stats: Stats, store: KeyStore |
         if not signing_up.may_try(request.client.host if request.client else ""):
             raise HTTPException(429, "Too many sign-ups from this address. Try again later.")
         try:
-            made = store.create(body.name, body.origins, body.signed, email=check_email(body.email), owner=body.owner,
+            me_ = body.kind == "personal"            # a person with the extension: no app, no secret
+            made = store.create(body.owner if me_ else body.name, [EXTENSION] if me_ else body.origins,
+                                False if me_ else body.signed, email=check_email(body.email), owner=body.owner,
                                 password=body.password, plan="free" if settings.free_limit else "",
-                                monthly_limit=settings.free_limit, reserve=SIGNUP_RESERVE)
+                                monthly_limit=settings.free_limit, reserve=SIGNUP_RESERVE, kind=body.kind)
         except StoreError as e:
             raise HTTPException(409 if "already exists" in str(e) else 422, str(e)) from None
         answer = JSONResponse({"key": made["key"], "name": made["name"], "secret": made["secret"],
-                               "signed": made["signed"], "free_limit": settings.free_limit}, headers=HEADERS)
+                               "signed": made["signed"], "kind": body.kind, "free_limit": settings.free_limit}, headers=HEADERS)
         secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
         answer.set_cookie(COOKIE, signed_in.start(made["key"]), max_age=LASTS, path="/portal",
                           httponly=True, samesite="strict", secure=secure)
@@ -180,7 +197,7 @@ def add_portal(app: FastAPI, settings: Settings, stats: Stats, store: KeyStore |
 
     # -- signing in ------------------------------------------------------------------
     @app.post("/portal/api/sign-in", include_in_schema=False)
-    def sign_in(body: SignIn, request: Request):
+    def sign_in(body: PortalSignIn, request: Request):
         same_site(request)
         if not settings.admins:
             raise HTTPException(503, "no customer has a portal password on this server yet")
@@ -192,7 +209,10 @@ def add_portal(app: FastAPI, settings: Settings, stats: Stats, store: KeyStore |
         stored = settings.admins.get(key) if key != OPERATOR else None
         if not password_ok(body.password, stored or NOBODY) or not stored:
             raise HTTPException(403, "wrong key or password")
-        answer = JSONResponse({"ok": True}, headers=HEADERS)
+        if body.kind and body.kind != kind_of(key):      # only said once the password was right
+            raise HTTPException(403, "This is a customer account. Use the customer sign-in." if kind_of(key) == "personal"
+                                else "This is a business account. Use the business sign-in.")
+        answer = JSONResponse({"ok": True, "kind": kind_of(key)}, headers=HEADERS)
         secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
         answer.set_cookie(COOKIE, signed_in.start(key), max_age=LASTS, path="/portal",
                           httponly=True, samesite="strict", secure=secure)
@@ -211,7 +231,8 @@ def add_portal(app: FastAPI, settings: Settings, stats: Stats, store: KeyStore |
         key = who(request)
         a = entry(key)
         return JSONResponse({"key": key, "name": a["name"] if a else key, "editable": a is not None,
-                             "email": a["email"] if a else "", "owner": a["owner"] if a else ""}, headers=HEADERS)
+                             "email": a["email"] if a else "", "owner": a["owner"] if a else "",
+                             "kind": kind_of(key)}, headers=HEADERS)
 
     # -- the app ---------------------------------------------------------------------
     @app.get("/portal/api/app", include_in_schema=False)
@@ -223,8 +244,10 @@ def add_portal(app: FastAPI, settings: Settings, stats: Stats, store: KeyStore |
         server = str(request.base_url).rstrip("/")
         if request.headers.get("x-forwarded-proto") == "https":
             server = server.replace("http://", "https://", 1)
+        h = store.health(key) if store else {"last_ok": None, "described": None}
         return JSONResponse({
-            **base, "editable": a is not None, "server": server,
+            **base, "editable": a is not None, "server": server, "kind": kind_of(key),
+            "integration": {"last_connected": h["last_ok"], "described": h["described"]},
             "used_this_month": stats.month_count(key) if stats.on else None,
             "checks": checks(key, base), "changes": store.audit(30, key) if a else [],
             "commands_per_minute": settings.commands_per_minute,
@@ -259,7 +282,7 @@ def add_portal(app: FastAPI, settings: Settings, stats: Stats, store: KeyStore |
     @app.patch("/portal/api/origins", include_in_schema=False)
     def origins(body: MyOrigins, request: Request):
         same_site(request)
-        key, _ = mine(request)
+        key, _ = business(request)
         again(request, key, body.password)
         try:
             return JSONResponse(store.update(key, origins=body.origins, by="customer"), headers=HEADERS)
@@ -269,7 +292,7 @@ def add_portal(app: FastAPI, settings: Settings, stats: Stats, store: KeyStore |
     @app.post("/portal/api/rotate-secret", include_in_schema=False)
     def rotate(body: Confirm, request: Request):
         same_site(request)
-        key, a = mine(request)
+        key, a = business(request)
         if not a["signed"]:
             raise HTTPException(409, "This app doesn't use sign-in tokens, so it has no secret.")
         again(request, key, body.password)
@@ -278,7 +301,7 @@ def add_portal(app: FastAPI, settings: Settings, stats: Stats, store: KeyStore |
     @app.post("/portal/api/voice", include_in_schema=False)
     def voice(body: Voice, request: Request):
         same_site(request)
-        key, _ = mine(request)
+        key, _ = business(request)
         return JSONResponse(store.set_paused(key, not body.on), headers=HEADERS)
 
     @app.post("/portal/api/password", include_in_schema=False)
@@ -297,7 +320,12 @@ def add_portal(app: FastAPI, settings: Settings, stats: Stats, store: KeyStore |
 
     if model is not None:                                      # must come before the pages are mounted
         from .extension_api import add_extension
-        add_extension(app, model, who, again)
+        def customer(request: Request) -> str:
+            key = who(request)
+            if kind_of(key) != "personal":
+                raise HTTPException(403, "The browser extension is for customer accounts.")
+            return key
+        add_extension(app, model, customer, again)
 
     # -- the pages -----------------------------------------------------------------------
     if (SITE / "index.html").is_file():

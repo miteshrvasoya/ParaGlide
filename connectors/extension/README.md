@@ -50,12 +50,24 @@ panel. It can notice that AirHail is there, and that you are typing in the panel
 Off until you switch it on. AirHail can learn how the sites you switched on are laid out, so voice
 commands work on them without anything added to the site.
 
-1. In the customer portal choose **Learned apps** and press **Get a code**.
+1. In the portal, sign in **as a customer** (or create a customer account), choose **My sites** and press
+   **Get a code**.
 2. In the extension's settings, under **Learning your apps**, paste the code and press **Sign this
    browser in**, then tick **Learn the sites that are on** and save. The extension never sees your
    password; the code works once, for 5 minutes.
-3. Use the site. Within a minute its screens appear under **Learned apps**, where you can delete
+3. Use the site. Within a minute its screens appear under **My sites**, where you can delete
    them or sign the browser out.
+
+Once signed in, the browser connects as your account: your commands are counted in your own dashboard,
+and the portal shows which sites you switched on (only their addresses).
+
+### Commands from what was learned
+
+On a site you have taught it, a signed-in browser can also go to a screen that no menu on the page
+leads to, set filters it hasn't seen in this browser, and press a button on another screen. It acts
+only when exactly one element fits, a button must still have the same name, a button that may change
+something asks first, and payments and trades are never pressed. Screens whose address needs an id
+(`/orders/123`) or looks like it acts (`/logout`) are not opened directly.
 
 What is sent: the menu path, the names and kinds of fields and buttons, how to find each again, the
 column names of tables, and a field's choices only when they are the app's own short list. Never

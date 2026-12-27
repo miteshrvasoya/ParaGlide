@@ -19,6 +19,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .portal import add_portal
 from .config import ROOT, Settings
+from .db import Database
 from .keystore import KeyStore
 from .modelstore import ModelStore
 from .limits import Limits
@@ -160,11 +161,11 @@ def create_app(settings: Settings | None = None, llm=..., transcriber=..., log=p
     memories = MemoryStore(ttl=settings.resume_minutes * 60)
     app = FastAPI(title="AirHail voice server", version="0.2.0")
     app.state.settings = settings
-    stats = app.state.stats = stats or Stats(settings.stats_file, settings.stats_days,
-                                             settings.stats_text, log)
-    store = app.state.store = KeyStore(settings, settings.keys_file)
+    database = app.state.database = Database(settings.database_url, settings.database_schema)
+    stats = app.state.stats = stats or Stats(database, settings.stats_days, settings.stats_text, log)
+    store = app.state.store = KeyStore(settings, database)
     add_dashboard(app, settings, stats, store)
-    model = app.state.model = ModelStore(settings.model_file)
+    model = app.state.model = ModelStore(database)
     add_portal(app, settings, stats, store, model)
     app.add_middleware(CORSMiddleware, allow_origin_regex=r"chrome-extension://[a-p]{32}", allow_methods=["GET", "POST"],
                        allow_headers=["Authorization", "Content-Type", "If-None-Match"], expose_headers=["ETag"])
@@ -191,7 +192,7 @@ def create_app(settings: Settings | None = None, llm=..., transcriber=..., log=p
             await ws.close(code=4403, reason="voice is switched off for this app")
             return
         await Session(ws, planner, transcriber, log, memories, key, settings, limits,
-                      stats, registry=store).serve()
+                      stats, registry=store, model=model).serve()
 
     if settings.demo:
         demo = ROOT / "examples" / "business-app"

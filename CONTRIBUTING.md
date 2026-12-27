@@ -14,9 +14,15 @@ not what the code does today. Use made-up names only, never real customer data.
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e ".[server]" pytest httpx
+docker compose up -d db
 .\.venv\Scripts\python.exe -m pytest -q tests/core tests/server tests/commands
 cd sdk/web; npm install; npm run typecheck; npm run build; node ../../connectors/extension/build.mjs
 ```
+
+The server and browser tests need that PostgreSQL. They use a database of their own, `airhail_test`,
+with one throwaway schema per test server; `AIRHAIL_TEST_DATABASE_URL` points them elsewhere.
+A change to the tables is a new file in `server/airhail_server/migrations/`, never an edit of one
+that has already run.
 
 `tests/browser` needs Playwright, Edge or Chrome, and a built `examples/react-app`.
 `tests/desktop` needs Windows and `requirements.txt`.

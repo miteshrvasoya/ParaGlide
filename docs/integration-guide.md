@@ -239,6 +239,7 @@ Working samples of the same small app in each framework are in `examples/framewo
 
 ```powershell
 pip install -e ".[server]"
+docker compose up -d db                              # or set AIRHAIL_DATABASE_URL to your PostgreSQL
 python -m airhail_server --new-key "Acme Books"      # prints a key and a secret for .env
 python -m airhail_server --host 0.0.0.0 --port 8780 --no-demo
 ```
@@ -317,12 +318,20 @@ With the development key, the server prints an operator password at each start. 
 * **See an app's numbers**, and a list of the latest changes (time, what, which app; never a secret).
 
 Keys set in `.env` still work. They are listed as "from .env" and can only be changed there. Apps made
-in the dashboard are stored in `data/keys.db` (`AIRHAIL_KEYS_FILE`). The signing secret has to be known to
-the server, so it is stored as it is: protect that file like `.env`. Dashboard passwords are stored only
+in the dashboard are stored in the database (`AIRHAIL_DATABASE_URL`). The signing secret has to be known to
+the server, so it is stored as it is: protect the database and its backups like `.env`. Dashboard passwords are stored only
 as hashes. App admins still sign in with their app key and see only their own numbers. Only the operator
 can manage apps.
 
 ### Customer portal and team dashboard
+
+The portal has two kinds of account, each with its own sign-in and dashboard. The first page asks which.
+
+* **Business** (`/portal/login/business/`): you built AirHail into your ERP or app. You see your
+  integration, usage, failures, setup checks and how many people use it.
+* **Customer** (`/portal/login/personal/`): you use the browser extension on sites you
+  choose. You see your own commands, the sites you switched on and what was learned about them. A customer
+  account has no app key to copy and no secret: the signed-in extension proves who it is.
 
 There are two separate places, with separate sign-ins, and neither accepts the other's passwords.
 
@@ -362,11 +371,14 @@ starts. To see the dashboard filled with invented numbers, start it with `--samp
 | Setting | Meaning |
 |---|---|
 | `AIRHAIL_SERVER_OPERATOR` | the operator's password hash, made by `--new-operator` |
-| `AIRHAIL_KEYS_FILE` | where apps made in the dashboard are stored (default `data/keys.db`) |
+| `AIRHAIL_DATABASE_URL` | the PostgreSQL (16 or newer) holding accounts, apps, numbers and learned sites (default: the local one in `docker-compose.yml`). Its user must be allowed to create a role |
 | `AIRHAIL_SERVER_ADMINS` | `pk_app1=pbkdf2:...;pk_app2=pbkdf2:...`, made by `--new-admin` |
 | `AIRHAIL_STATS_DAYS` | how long numbers are kept (default 90). `0` keeps none |
 | `AIRHAIL_STATS_TEXT` | `1` also keeps the words of commands that **failed**, for 14 days. Off by default; tell your users if you turn it on |
-| `AIRHAIL_STATS_FILE` | where they are stored (default `data/stats.db`) |
+
+**Coming from the SQLite files** (`data/*.db`) of earlier versions: stop the server, then run
+`python -m airhail_server.import_sqlite` once. It only reads the files, and refuses to write into a
+database that already has data.
 
 **How commands are counted**
 

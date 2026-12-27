@@ -1,6 +1,6 @@
 "use strict";
 (() => {
-  // src/shared.ts
+  // connectors/extension/src/shared.ts
   var DEFAULTS = {
     server: "http://127.0.0.1:8780",
     key: "pk_local_dev",
@@ -42,7 +42,7 @@
     return Uint8Array.from(atob(text), (c) => c.charCodeAt(0)).buffer;
   }
 
-  // src/background.ts
+  // connectors/extension/src/background.ts
   var pages = /* @__PURE__ */ new Set();
   var mic;
   var speaker;
@@ -76,6 +76,7 @@
     if (!on.includes(site)) {
       await chrome.storage.local.set({ sites: [...on, site] });
       await register([...on, site]);
+      void tellSites();
     }
     for (const t of await chrome.tabs.query({ url: pattern(site) })) {
       chrome.scripting.executeScript({ target: { tabId: t.id }, files: ["content.js"] }).catch(() => {
@@ -86,6 +87,7 @@
     const on = (await sites()).filter((s) => s !== site);
     await chrome.storage.local.set({ sites: on });
     await chrome.storage.local.remove(`kept|${site}`);
+    void tellSites();
     await register(on);
     for (const p of [...pages]) if (p.site === site) {
       p.port.postMessage({ t: "off" });
@@ -114,9 +116,24 @@
   });
   var waiting = [];
   var flushTimer;
-  async function token() {
-    return (await chrome.storage.local.get("token")).token;
+  async function account() {
+    const { token: token2, key } = await chrome.storage.local.get(["token", "key"]);
+    return token2 && key ? { token: token2, key } : void 0;
   }
+  var token = async () => (await account())?.token;
+  async function tellSites() {
+    const t = await token();
+    if (!t) return;
+    try {
+      await fetch(`${checkServer((await readSettings()).server)}/v1/ext/sites`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${t}` },
+        body: JSON.stringify({ sites: await sites() })
+      });
+    } catch {
+    }
+  }
+  var forgetAccount = () => chrome.storage.local.remove(["token", "key"]);
   async function learned(p, o) {
     if (!(await readSettings()).learn || !(await sites()).includes(p.site) || !o || o.host !== new URL(p.site).hostname) return;
     waiting.push(o);
@@ -139,7 +156,7 @@
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${t}` },
         body: JSON.stringify({ observations: batch })
       });
-      if (r.status === 401) await chrome.storage.local.remove("token");
+      if (r.status === 401) await forgetAccount();
     } catch {
     }
     if (waiting.length) flushTimer = setTimeout(flush, 5e3);
@@ -151,7 +168,10 @@
       body: JSON.stringify({ code: code.trim(), label: "Browser extension" })
     });
     if (!r.ok) throw new Error(r.status === 403 ? "That code has expired or was already used. Get a new one in the portal." : "The server refused. Is the address right?");
-    await chrome.storage.local.set({ token: (await r.json()).token });
+    const { token: token2, key } = await r.json();
+    await chrome.storage.local.set({ token: token2, key });
+    await tellSites();
+    restart();
   }
   chrome.runtime.onConnect.addListener((port) => {
     if (port.sender?.id !== chrome.runtime.id) return port.disconnect();
@@ -198,7 +218,7 @@
       case "open":
         return open(p);
       case "text":
-        if (p.ws?.readyState === WebSocket.OPEN) p.ws.send(String(m.d));
+        if (p.ws?.readyState === WebSocket.OPEN) p.ws.send(proven(p, String(m.d)));
         return;
       case "sound":
         if (p.ws?.readyState === WebSocket.OPEN) p.ws.send(fromBase64(String(m.d)));
@@ -232,7 +252,9 @@
     };
     let ws;
     try {
-      ws = new WebSocket(socketUrl(await readSettings()));
+      const [settings, mine2] = [await readSettings(), await account()];
+      p.proof = mine2?.token;
+      ws = new WebSocket(socketUrl(mine2 ? { ...settings, key: mine2.key } : settings));
     } catch {
       return closed(1006);
     }
@@ -251,6 +273,10 @@
         closed(e.code, e.reason);
       }
     };
+  }
+  function proven(p, d) {
+    if (!p.proof || !d.startsWith('{"type":"hello"')) return d;
+    return JSON.stringify({ ...JSON.parse(d), token: p.proof, site: p.site });
   }
   chrome.tabs.onRemoved.addListener(async (id) => {
     const all = await chrome.storage.session.get(null);
@@ -293,6 +319,12 @@
     });
     port.postMessage({ on: !!speaker });
   }
+  function restart() {
+    for (const p of [...pages]) {
+      p.port.postMessage({ t: "restart" });
+      drop(p);
+    }
+  }
   chrome.runtime.onMessage.addListener((m, sender, reply) => {
     if (sender.id !== chrome.runtime.id || !String(sender.url).startsWith(chrome.runtime.getURL(""))) return;
     const work = async () => {
@@ -317,16 +349,14 @@
           await connect(String(m.code));
           return {};
         case "signout":
-          await chrome.storage.local.remove("token");
+          await forgetAccount();
           waiting.length = 0;
+          restart();
           return {};
         case "learning":
           return { signedIn: !!await token() };
         case "restart":
-          for (const p of [...pages]) {
-            p.port.postMessage({ t: "restart" });
-            drop(p);
-          }
+          restart();
           return {};
       }
     };

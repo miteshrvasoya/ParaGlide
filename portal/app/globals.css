@@ -185,3 +185,9 @@ i.worked { background: var(--worked); } i.cancelled { background: var(--cancelle
 .welcome li::before { counter-increment: s; content: counter(s); width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; border: 2px solid var(--line); font-weight: 650; font-size: 13px; }
 .welcome li.ok::before { content: "✓"; background: var(--good); border-color: var(--good); color: #fff; }
 @media (max-width: 900px) { .auth { grid-template-columns: 1fr; } .auth-brand { padding: 24px; gap: 16px; } .auth-brand ul, .bubbles { display: none; } .two { grid-template-columns: 1fr; } }
+
+/* "How do you want to sign in?" */
+.choice { display: grid; gap: 4px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); text-decoration: none; }
+.choice:hover, .choice:focus-visible { border-color: var(--brand); background: var(--hover); }
+.choice b { font-size: 16px; }
+.choice span { color: var(--soft); font-size: 14px; }

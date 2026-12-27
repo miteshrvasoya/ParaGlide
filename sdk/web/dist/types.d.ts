@@ -196,6 +196,15 @@ export interface Host {
     /** `lasting`: kept after the tab is closed. */
     recall(name: string, lasting: boolean): string | undefined;
     keep(name: string, value: string | undefined, lasting: boolean): void;
+    /** Carry out a call itself (undefined: leave it to the client). `ask` shows the yes/no question. */
+    run?(call: any, ask: (question: string) => Promise<boolean>): Promise<HostResult | undefined>;
+}
+export interface HostResult {
+    ok: boolean;
+    error?: string;
+    declined?: boolean;
+    /** Which ways of finding an element worked, for the server to learn from. */
+    used?: any[];
 }
 export interface Outcome {
     ok: boolean;

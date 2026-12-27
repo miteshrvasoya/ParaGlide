@@ -108,7 +108,7 @@ def test_secret_fields_never_reach_the_store(store):
 def test_no_value_or_row_is_in_the_database_file(store):
     store.ingest("w1", obs([el("field", "Customer", value="Mr Patel Holdings"), el("button", "Next")],
                            tables=[{"columns": ["Name"], "rows": [["Mr Patel Holdings"]]}]))
-    dump = "\n".join(store.db.iterdump())
+    dump = store.db.dump()
     assert "Patel" not in dump
 
 
@@ -193,8 +193,9 @@ def test_forgetting_removes_one_workspace_and_leaves_others(store):
     gone = store.forget_workspace("w0")
     assert gone["screens"] == 1 and gone["observations"] == 1 and gone["vocabulary"] == 1
     assert store.vocabulary("w0", "groww") == []
-    assert store.db.execute("SELECT COUNT(*) FROM screens WHERE workspace='w0'").fetchone()[0] == 0
-    assert store.db.execute("SELECT COUNT(*) FROM elements WHERE screen_id NOT IN (SELECT id FROM screens)").fetchone()[0] == 0
+    with store.db.tx() as db:
+        assert db.execute("SELECT count(*) FROM screens WHERE workspace='w0'").fetchone()[0] == 0
+        assert db.execute("SELECT count(*) FROM elements WHERE screen_id NOT IN (SELECT id FROM screens)").fetchone()[0] == 0
     assert store.view("groww", "w1")                        # others keep theirs
     with pytest.raises(ValueError):
         store.forget_workspace("")

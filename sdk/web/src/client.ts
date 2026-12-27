@@ -806,6 +806,11 @@ export class AirHailClient {
   private async execute(call: Msg): Promise<Result> {
     const { tool, args = {}, confirm, names } = call;
     try {
+      const done = await this.opts.host?.run?.(call, (q) => this.ask(q));
+      if (done) {
+        const context = (await this.after()).data.context;
+        return { ...done, data: { context, ...(done.ok || done.declined ? {} : { problem: done.error }) } };
+      }
       switch (tool) {
         case "navigate":
           return await this.navigate(args.screen, args.params || {});

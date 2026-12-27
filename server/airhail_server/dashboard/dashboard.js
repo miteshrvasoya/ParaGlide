@@ -298,6 +298,7 @@ function appCard(a) {
     el("div", { class: "top" }, el("b", {}, a.name), el("code", {}, a.key),
       el("span", { class: "badge" }, mine ? (a.email ? "signed up" : "made here") : "from .env"),
       a.email ? el("span", { class: "badge" }, a.email) : null,
+      a.kind === "personal" ? el("span", { class: "badge" }, "customer (extension)") : null,
       a.plan ? el("span", { class: "badge" }, `${a.plan} plan`) : null,
       el("span", { class: "badge" }, a.signed ? "signed tokens" : "no secret"),
       a.disabled ? el("span", { class: "badge" }, "turned off") : null,

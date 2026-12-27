@@ -1,6 +1,5 @@
 """The customer portal's numbers: honest numbers, one app each, and nothing private stored."""
 
-import sqlite3
 import sys
 import time
 from pathlib import Path
@@ -16,6 +15,7 @@ from test_session import FakeLLM, FakeTranscriber, connect, until  # noqa: E402
 from airhail_server.admin import hash_password, password_ok  # noqa: E402
 from airhail_server.app import create_app  # noqa: E402
 from airhail_server.config import Settings  # noqa: E402
+from airhail_server.db import Database  # noqa: E402
 from airhail_server.metrics import DAY, Stats, percentile  # noqa: E402
 
 KEY = "pk_local_dev"
@@ -164,29 +164,19 @@ def test_a_flood_of_refused_commands_is_one_row():
 
 
 # -- privacy -----------------------------------------------------------------------
-def rows(file):
-    db = sqlite3.connect(file)
-    try:
-        return db.execute("SELECT * FROM commands").fetchall()
-    finally:
-        db.close()
-
-
 @pytest.mark.parametrize("keep", [False, True])
-def test_words_are_kept_only_when_asked_and_only_for_failures(tmp_path, keep):
-    file = str(tmp_path / "deep" / "stats.db")
-    with server(stats_file=file, stats_text=keep) as c:
+def test_words_are_kept_only_when_asked_and_only_for_failures(keep):
+    with server(stats_text=keep) as c:
         with connect(c) as ws:
             hello(ws)
             command(ws, "open purchase invoices from Zebedee", {})
             command(ws, "ring Mrs Quimby about it")
         n = numbers(c)
-        c.app.state.stats.close()
-    stored = b"".join(p.read_bytes() for p in Path(file).parent.iterdir())
-    assert b"Zebedee" not in stored and b"testclient" not in stored       # nor the address
-    assert (b"Quimby" in stored) == keep
+        stored = c.app.state.database.dump()
+    assert "Zebedee" not in stored and "testclient" not in stored       # nor the address
+    assert ("Quimby" in stored) == keep
     assert n["recent"][0]["text"] == ("ring Mrs Quimby about it" if keep else None)
-    assert len(rows(file)) == 2
+    assert sum(line.startswith("commands: ") for line in stored.splitlines()) == 2
 
 
 def test_titles_read_off_a_page_are_not_stored():
@@ -225,9 +215,9 @@ def test_switched_off_keeps_nothing():
         assert n["on"] is False and n["totals"]["commands"] == 0
 
 
-def test_a_broken_disk_never_breaks_a_command(tmp_path):
-    (tmp_path / "file").write_text("not a folder")
-    with server(stats_file=str(tmp_path / "file" / "stats.db")) as c, connect(c) as ws:
+def test_a_database_that_is_down_never_breaks_a_command():
+    nowhere = Database("postgresql://nobody:x@127.0.0.1:1/none")
+    with server(stats=Stats(nowhere, log=lambda m: None)) as c, connect(c) as ws:
         hello(ws)
         assert command(ws, "open purchase invoices", {})["ok"]
 

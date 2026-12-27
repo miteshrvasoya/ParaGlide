@@ -11,7 +11,8 @@ license = { text = "MIT" }
 
 [project.optional-dependencies]
 server = ["fastapi>=0.115", "uvicorn[standard]>=0.30", "numpy>=1.26", "faster-whisper>=1.0",
-          "requests>=2.31", "python-dotenv>=1.0"]
+          "requests>=2.31", "python-dotenv>=1.0",
+          "psycopg[binary]>=3.2.10,<4"]
 
 [project.scripts]
 airhail = "airhail.__main__:main"
@@ -28,7 +29,7 @@ airhail_server = "server/airhail_server"
 
 [tool.setuptools.package-data]
 airhail_core = ["config.schema.json"]
-airhail_server = ["dashboard/*"]
+airhail_server = ["dashboard/*", "migrations/*.sql"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

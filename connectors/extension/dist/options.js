@@ -1,6 +1,6 @@
 "use strict";
 (() => {
-  // src/shared.ts
+  // connectors/extension/src/shared.ts
   var DEFAULTS = {
     server: "http://127.0.0.1:8780",
     key: "pk_local_dev",
@@ -38,7 +38,7 @@
     return `${checkServer(s.server).replace(/^http/, "ws")}/v1/session?key=${encodeURIComponent(s.key)}`;
   }
 
-  // src/options.ts
+  // connectors/extension/src/options.ts
   var $ = (id) => document.getElementById(id);
   var send = (m) => chrome.runtime.sendMessage(m);
   var tell = (id, text, ok = true) => {

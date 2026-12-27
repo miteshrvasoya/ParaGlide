@@ -1,6 +1,6 @@
 "use strict";
 (() => {
-  // ../../sdk/web/src/config.ts
+  // sdk/web/src/config.ts
   var TIMEOUT = 2e4;
   var SECRET = /pass(word|code|phrase)|(^|[_-])(pin|otp)$|[a-z](Pin|Otp)$|cvv|cvc|card[_-]?number|secret|api[_-]?key|token/;
   var MAX_ITEMS = 50;
@@ -266,7 +266,7 @@
     });
   }
 
-  // ../../sdk/web/src/audio.ts
+  // sdk/web/src/audio.ts
   var WORKLET = `
 class PgCapture extends AudioWorkletProcessor {
   process(inputs) {
@@ -342,11 +342,11 @@ registerProcessor("pg-capture", PgCapture);
         if (ctx.state === "suspended") {
           await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 1e3))]);
           if (ctx.state !== "running") {
-            const c = ctx, go = () => {
+            const c = ctx, go2 = () => {
               if (c.state !== "closed") c.resume().catch(() => {
               });
             };
-            for (const e of ["pointerdown", "keydown"]) window.addEventListener(e, go, { once: true });
+            for (const e of ["pointerdown", "keydown"]) window.addEventListener(e, go2, { once: true });
           }
         }
         if (stops !== this.stops) throw new MicStopped();
@@ -449,7 +449,7 @@ registerProcessor("pg-capture", PgCapture);
     });
   }
 
-  // ../../sdk/web/src/discover.ts
+  // sdk/web/src/discover.ts
   var DEFAULT_SELECTOR = "nav a[href], aside a[href], [role=navigation] a[href], [data-pg-nav] a[href]";
   function text(el) {
     return (el?.textContent || "").replace(/\s+/g, " ").trim();
@@ -491,7 +491,7 @@ registerProcessor("pg-capture", PgCapture);
     return out;
   }
 
-  // ../../sdk/web/src/dom.ts
+  // sdk/web/src/dom.ts
   var SECRET2 = /pass(word|code|phrase)|\bpin\b|\botp\b|cvv|cvc|card ?number|secret|api ?key|token/i;
   var CONTROLS = "input, select, textarea, button, [role=combobox], [role=textbox], [role=listbox]";
   var WIDGET_ATTR = "data-airhail-widget";
@@ -714,7 +714,7 @@ registerProcessor("pg-capture", PgCapture);
     }, ms));
   }
 
-  // ../../sdk/web/src/read.ts
+  // sdk/web/src/read.ts
   var MAX = { fields: 80, buttons: 120, tables: 5, rows: 30, columns: 12, text: 1500 };
   var BUTTON_ROLES = /* @__PURE__ */ new Set(["button", "tab", "menuitem", "menuitemcheckbox", "menuitemradio", "option", "link"]);
   var HARMLESS = /\b(search|find|filters?|apply|go|show|view|refresh|next|previous|reset|clear)\b/i;
@@ -960,7 +960,7 @@ registerProcessor("pg-capture", PgCapture);
     return clean(el.getAttribute("aria-label") || (by ? by.split(/\s+/).map((id2) => root.getElementById?.(id2)?.textContent || "").join(" ") : "") || el.caption?.textContent);
   }
 
-  // ../../sdk/web/src/act.ts
+  // sdk/web/src/act.ts
   var wait = (ms) => new Promise((r) => setTimeout(r, ms));
   var same = (s) => clean(s, 200).toLowerCase();
   function press(el) {
@@ -987,9 +987,9 @@ registerProcessor("pg-capture", PgCapture);
   function key(el, name) {
     const V = el.ownerDocument.defaultView || window;
     const o = { key: name, code: name, keyCode: name === "Enter" ? 13 : 27, bubbles: true, cancelable: true, composed: true };
-    const go = el.dispatchEvent(new V.KeyboardEvent("keydown", o));
+    const go2 = el.dispatchEvent(new V.KeyboardEvent("keydown", o));
     el.dispatchEvent(new V.KeyboardEvent("keyup", o));
-    return go;
+    return go2;
   }
   function changed(el) {
     el.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
@@ -1112,7 +1112,7 @@ registerProcessor("pg-capture", PgCapture);
     if (key(el, "Enter") && form) form.requestSubmit();
   }
 
-  // ../../sdk/web/src/learn.ts
+  // sdk/web/src/learn.ts
   var TYPES = /^(select|choice|radio|checkbox|search|text|date|number)$/;
   var LOOK = /\b(search|find|filters?|show|go)\b/i;
   var CHANGING = /\b(add|save|create|submit|update|send|post|delete|remove|book|approve|reject|assign|pay|invite|upload|import)\b/i;
@@ -1250,7 +1250,7 @@ registerProcessor("pg-capture", PgCapture);
     };
   }
 
-  // ../../sdk/web/src/ui.ts
+  // sdk/web/src/ui.ts
   var MIC = `<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg>`;
   var CSS2 = (accent) => `
 :host { all: initial; }
@@ -1567,7 +1567,7 @@ registerProcessor("pg-capture", PgCapture);
     }
   };
 
-  // ../../sdk/web/src/client.ts
+  // sdk/web/src/client.ts
   var VERSION = "0.2.0";
   var ID = /^[A-Za-z][\w.\-]*$/;
   function checkId(kind, id2) {
@@ -2072,9 +2072,9 @@ registerProcessor("pg-capture", PgCapture);
       this.spoken = true;
       this.widget?.addUser(text2);
       this.widget?.clearSlot();
-      const go = () => this.send({ type: "text", text: text2, voice, context: this.look() });
-      if (busy()) settle(60, 2e3).then(go);
-      else go();
+      const go2 = () => this.send({ type: "text", text: text2, voice, context: this.look() });
+      if (busy()) settle(60, 2e3).then(go2);
+      else go2();
       return new Promise((resolve) => this.waiting.push(resolve));
     }
     /** Open the panel, ready to type. */
@@ -2424,6 +2424,11 @@ registerProcessor("pg-capture", PgCapture);
     async execute(call) {
       const { tool, args = {}, confirm, names: names2 } = call;
       try {
+        const done = await this.opts.host?.run?.(call, (q) => this.ask(q));
+        if (done) {
+          const context = (await this.after()).data.context;
+          return { ...done, data: { context, ...done.ok || done.declined ? {} : { problem: done.error } } };
+        }
         switch (tool) {
           case "navigate":
             return await this.navigate(args.screen, args.params || {});
@@ -2465,9 +2470,9 @@ registerProcessor("pg-capture", PgCapture);
             if (!p) return r;
             this.keep("pending", JSON.stringify({ ...p, tries: p.tries + 1 }));
             const problem2 = await this.filterFound(p);
-            const done = await this.after();
+            const done2 = await this.after();
             this.keep("pending");
-            return problem2 ? { ...done, data: { ...done.data, problem: problem2 } } : done;
+            return problem2 ? { ...done2, data: { ...done2.data, problem: problem2 } } : done2;
           }
           case "fill": {
             const el = byRef(args.ref);
@@ -2548,7 +2553,7 @@ registerProcessor("pg-capture", PgCapture);
     return null;
   }
 
-  // src/capture.ts
+  // connectors/extension/src/capture.ts
   var ROLES = { BUTTON: "button", A: "link", SELECT: "combobox", TEXTAREA: "textbox" };
   var KIND = {
     select: "choice",
@@ -2643,7 +2648,120 @@ registerProcessor("pg-capture", PgCapture);
     return String(h >>> 0);
   }
 
-  // src/shared.ts
+  // connectors/extension/src/execute.ts
+  var RISKY = /log-?out|sign-?out|delete|remove|destroy|cancel|approve|reject|pay|checkout|unsubscribe/i;
+  var norm = (s) => s.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();
+  function routeOf(href) {
+    const u = new URL(href, location.href);
+    const segment = (s) => /^\d+$|^[0-9a-f]{8,}$|^[0-9a-f-]{36}$/i.test(s) || s.length >= 10 && /\d/.test(s) && /[a-z]/i.test(s) ? "{id}" : s;
+    const path = (p) => "/" + p.split("/").filter(Boolean).map(segment).join("/");
+    return path(u.pathname) + (/^#!?\//.test(u.hash) ? "#" + path(u.hash.replace(/^#!?/, "").split("?")[0]) : "");
+  }
+  function find(item, kind, used) {
+    const pool = (readContext()[kind] || []).filter((x) => !x.at && !x.row).map((x) => ({ el: byRef(x.ref), label: String(x.label || "") })).filter((x) => x.el && visible(x.el) && !isSecret(x.el, x.label));
+    const named = (x) => norm(x.label) === norm(item.label);
+    for (const locator of item.locators) {
+      const hits = pool.filter((x) => locator.by === "role" ? roleOf(x.el) === locator.role && named(x) : locator.by === "attr" ? x.el.getAttribute(locator.attr) === locator.value : norm(x.label) === norm(locator.value || ""));
+      const ok = hits.length === 1 && (kind === "fields" || named(hits[0]));
+      used.push({ element: item.element, locator, ok });
+      if (ok) return hits[0];
+    }
+    const same3 = pool.filter(named);
+    return same3.length === 1 ? same3[0] : void 0;
+  }
+  function go(target) {
+    const link = Array.from(document.querySelectorAll("a[href]")).find((a) => {
+      try {
+        return new URL(a.href).origin === location.origin && routeOf(a.href) === target.route && visible(a);
+      } catch {
+        return false;
+      }
+    });
+    if (link) {
+      link.click();
+      return true;
+    }
+    const r = target.route;
+    if (!r.startsWith("/") || r.startsWith("//") || r.includes("{id}") || RISKY.test(r)) return false;
+    location.assign(new URL(r, location.origin).href);
+    return true;
+  }
+  function runner(host) {
+    const keep = (job) => host.keep("job", job ? JSON.stringify(job) : void 0, false);
+    async function carryOn(job, ask) {
+      const { target } = job;
+      const used = [];
+      const fail = (error) => {
+        keep();
+        return { ok: false, error, used };
+      };
+      if (routeOf(location.href) !== target.route) {
+        if (++job.moves > 2) return fail(`"${target.title}" didn't open`);
+        keep(job);
+        if (!go(target)) return fail(`I can't find the way to "${target.title}" from here`);
+        for (let i = 0; i < 100 && routeOf(location.href) !== target.route; i++) await new Promise((r) => setTimeout(r, 100));
+        if (routeOf(location.href) !== target.route) return fail(`"${target.title}" didn't open`);
+      }
+      keep();
+      await settle(150, 4e3);
+      const wanted = Object.entries(job.params);
+      if (wanted.length) {
+        const filters = [], values = {};
+        for (const [param, value] of wanted) {
+          const item = target.fields?.[param];
+          const found = item && find(item, "fields", used);
+          if (!found) return fail(`I couldn't find "${item?.label || param}" on this screen`);
+          const current = findFilters().found.find((x) => x.el === found.el)?.filter;
+          if (!current) return fail(`"${found.label}" isn't a filter; it has to be filled in on the screen`);
+          filters.push({ ...current, param });
+          values[param] = value;
+        }
+        try {
+          await applyFilters({ path: pathKey(location.href), title: target.title, filters }, values, /* @__PURE__ */ new Map());
+        } catch (e) {
+          return fail(String(e?.message || e));
+        }
+      }
+      if (job.press && target.button) {
+        let found = find(target.button, "buttons", used);
+        if (!found) return fail(`I couldn't find the "${target.button.label}" button`);
+        if (job.confirm || target.risk !== "safe") {
+          if (!await ask(`Press "${found.label}"?`)) return { ok: false, declined: true, error: "the user said no", used };
+          found = find(target.button, "buttons", []);
+          if (!found) return fail("it went away before it could be pressed");
+        }
+        await flash(found.el, 300);
+        press(found.el);
+      }
+      return { ok: true, used };
+    }
+    return async (call, ask) => {
+      if (call.tool === "look") {
+        let job;
+        try {
+          job = JSON.parse(host.recall("job", false) || "null") || void 0;
+        } catch {
+        }
+        if (!job || job.until < Date.now()) {
+          keep();
+          return void 0;
+        }
+        return carryOn(job, ask);
+      }
+      keep();
+      if (!call.target) return void 0;
+      return carryOn({
+        target: call.target,
+        params: call.args?.params || {},
+        press: call.tool === "action",
+        confirm: !!call.confirm,
+        until: Date.now() + 15e4,
+        moves: 0
+      }, ask);
+    };
+  }
+
+  // connectors/extension/src/shared.ts
   function toBase64(data) {
     let s = "";
     for (const b of new Uint8Array(data)) s += String.fromCharCode(b);
@@ -2653,7 +2771,7 @@ registerProcessor("pg-capture", PgCapture);
     return Uint8Array.from(atob(text2), (c) => c.charCodeAt(0)).buffer;
   }
 
-  // src/content.ts
+  // connectors/extension/src/content.ts
   var PANEL = `[${WIDGET_ATTR}="panel"]`;
   var Line = class {
     constructor(post) {
@@ -2777,6 +2895,7 @@ registerProcessor("pg-capture", PgCapture);
       });
     }
     const host = {
+      run: (call, ask) => runner(host)(call, ask),
       connect: () => {
         if (!port) dial();
         line = new Line(post);

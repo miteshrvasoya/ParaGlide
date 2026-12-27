@@ -5,7 +5,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).parent))
-from test_signup import FORM, server  # noqa: E402
+from test_signup import server  # noqa: E402
 
 OBS = {"v": 1, "host": "app.groww.in", "url": "/stocks/user/watchlist", "title": "Watchlist", "kind": "list",
        "nav_path": ["Stocks", "Watchlist"], "tables": [{"columns": ["Name", "Price"]}],
@@ -14,8 +14,11 @@ OBS = {"v": 1, "host": "app.groww.in", "url": "/stocks/user/watchlist", "title":
                     {"kind": "field", "label": "Password", "type": "password", "locators": []}]}
 
 
+PERSON = {"kind": "personal", "owner": "Priya Shah", "email": "priya@home.example", "password": "a good long password"}
+
+
 def signed_up(c):
-    c.post("/portal/api/sign-up", json=FORM)
+    assert c.post("/portal/api/sign-up", json=PERSON).status_code == 200
 
 
 def token(c, label="Edge"):
@@ -78,7 +81,7 @@ def test_two_customers_never_see_each_other():
         h1 = token(c)
         c.post("/v1/model/observations", json={"observations": [OBS]}, headers=h1)
         c.post("/portal/api/sign-out")
-        c.post("/portal/api/sign-up", json={**FORM, "email": "b@other.example", "name": "Other Co"})
+        c.post("/portal/api/sign-up", json={**PERSON, "email": "b@other.example"})
         h2 = token(c)
         assert c.get("/portal/api/learned").json()["apps"] == []
         assert c.get("/v1/model/app-groww-in", headers=h2).status_code == 404
@@ -103,7 +106,7 @@ def test_the_customer_can_list_revoke_and_forget():
         assert b["label"] == "Edge"
         assert c.post("/portal/api/learned/sharing", json={"share": False}).json() == {"sharing": False}
         assert c.post("/portal/api/learned/forget", json={"password": "wrong password!"}).status_code == 403
-        r = c.post("/portal/api/learned/forget", json={"password": FORM["password"], "product": "app-groww-in"})
+        r = c.post("/portal/api/learned/forget", json={"password": PERSON["password"], "product": "app-groww-in"})
         assert r.json()["screens"] == 1 and c.get("/portal/api/learned").json()["apps"] == []
         assert c.delete(f"/portal/api/extension/{b['id']}").status_code == 200
         assert c.post("/v1/model/observations", json={"observations": []}, headers=h).status_code == 401

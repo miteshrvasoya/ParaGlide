@@ -59,6 +59,6 @@ def test_other_sites_and_bad_requests_are_refused(client, tmp_path):
 
 def test_only_on_this_computer():
     def there(**kw):
-        app = create_app(Settings(stats_file=None, **kw), llm=None, transcriber=Cloud("k", "m"), log=lambda m: None)
+        app = create_app(Settings(**kw), llm=None, transcriber=Cloud("k", "m"), log=lambda m: None)
         return any(getattr(r, "path", "") == "/voice-check" for r in app.routes)
     assert there() and not there(host="0.0.0.0") and not there(demo=False)

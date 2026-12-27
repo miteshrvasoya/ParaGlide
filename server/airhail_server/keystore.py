@@ -6,7 +6,7 @@ in the dashboard lives in this store. The rest of the server only reads `Setting
 database: a change here takes effect on the next connection, with no restart.
 
 A signing secret has to be known to the server to check tokens, so it is stored as it is. Protect
-the database file like `.env`, and keep it out of Git (the whole /data folder already is).
+the database and its backups like `.env`.
 Dashboard passwords are different: only a slow hash is kept.
 """
 
@@ -15,31 +15,29 @@ from __future__ import annotations
 import json
 import re
 import secrets
-import sqlite3
 import threading
 import time
 from urllib.parse import urlsplit
 
 from .auth import new_secret
 from .config import Settings
+from .db import Database, Error
 
 MAX_ORIGINS = 20
 MAX_APPS = 500
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS apps (
-  key TEXT PRIMARY KEY, name TEXT NOT NULL, origins TEXT NOT NULL, secret TEXT NOT NULL DEFAULT '',
-  admin_hash TEXT NOT NULL DEFAULT '', disabled INTEGER NOT NULL DEFAULT 0,
-  created REAL NOT NULL, changed REAL NOT NULL);
-CREATE TABLE IF NOT EXISTS audit (at REAL NOT NULL, action TEXT NOT NULL, key TEXT NOT NULL, note TEXT NOT NULL DEFAULT '');
-CREATE TABLE IF NOT EXISTS seen (at REAL NOT NULL, key TEXT NOT NULL, result TEXT NOT NULL, origin TEXT NOT NULL DEFAULT '',
-  detail TEXT NOT NULL DEFAULT '');
-CREATE INDEX IF NOT EXISTS seen_key_at ON seen (key, at);
-CREATE TABLE IF NOT EXISTS described (key TEXT PRIMARY KEY, at REAL NOT NULL, origin TEXT NOT NULL, screens INTEGER NOT NULL,
-  queries INTEGER NOT NULL, actions INTEGER NOT NULL, tasks INTEGER NOT NULL, searches INTEGER NOT NULL, names INTEGER NOT NULL);
+# One row per key, put together from the account, the organisation, the app and the key.
+APPS = """
+SELECT k.key, a.name, a.allowed_origins AS origins, k.secret, c.password_hash AS admin_hash,
+       (a.disabled_at IS NOT NULL) AS disabled, o.paused, o.monthly_limit, coalesce(c.email, '') AS email,
+       c.name AS owner, o.plan, o.kind, extract(epoch FROM a.created_at)::float8 AS created,
+       extract(epoch FROM a.changed_at)::float8 AS changed, a.id AS app_id, o.id AS org_id, c.id AS account_id
+FROM api_keys k
+JOIN apps a ON a.id = k.app_id
+JOIN organisations o ON o.id = a.org_id
+JOIN memberships m ON m.org_id = o.id AND m.role = 'owner'
+JOIN accounts c ON c.id = m.account_id
+WHERE k.revoked_at IS NULL
 """
-# Added after the first version: databases made then get these columns when they are opened.
-NEW_COLUMNS = (("paused", "INTEGER NOT NULL DEFAULT 0"), ("monthly_limit", "INTEGER NOT NULL DEFAULT 0"),
-               ("email", "TEXT NOT NULL DEFAULT ''"), ("owner", "TEXT NOT NULL DEFAULT ''"), ("plan", "TEXT NOT NULL DEFAULT ''"))
 SIGNUP_RESERVE = 50            # apps kept free for the operator when people sign up themselves
 SEEN_KEEP = 200                 # connection records kept per app
 SEEN_EVERY = {"ok": 600, "other": 60}      # seconds between two records of the same kind
@@ -123,43 +121,38 @@ def check_name(name) -> str:
 
 
 class KeyStore:
-    def __init__(self, settings: Settings, file: str = ":memory:"):
+    def __init__(self, settings: Settings, database: Database | None = None):
         self.settings = settings
         self.fixed = set(settings.keys)               # from .env (or the development key): read-only
         self._lock = threading.Lock()
-        self._db = sqlite3.connect(file, check_same_thread=False, timeout=10)
-        self._db.row_factory = sqlite3.Row
-        self._db.executescript(SCHEMA)
-        have = {r["name"] for r in self._db.execute("PRAGMA table_info(apps)")}
-        for name, kind in NEW_COLUMNS:
-            if name not in have:
-                self._db.execute(f"ALTER TABLE apps ADD COLUMN {name} {kind}")
-        self._db.execute("CREATE UNIQUE INDEX IF NOT EXISTS apps_email ON apps (email) WHERE email != ''")
-        self._db.commit()
+        self.db = database or Database()
         self._noted: dict[tuple[str, str], float] = {}
         self._load()
 
     # -- keeping Settings in step ------------------------------------------------
     def _load(self) -> None:
-        with self._lock:
-            rows = self._db.execute("SELECT * FROM apps").fetchall()
+        with self.db.tx() as db:
+            rows = db.execute(APPS).fetchall()
         for r in rows:
             self._apply(r)
 
-    def _apply(self, r: sqlite3.Row) -> None:
+    def _apply(self, r) -> None:
         s, key = self.settings, r["key"]
         if key in self.fixed:
             return
         for table in (s.keys, s.secrets, s.admins, s.monthly_limits):
             table.pop(key, None)
         s.paused.discard(key)
+        s.personal.discard(key)
         if r["disabled"]:
             return
+        if r["kind"] == "personal":
+            s.personal.add(key)
         if r["paused"]:
             s.paused.add(key)
         if r["monthly_limit"]:
             s.monthly_limits[key] = r["monthly_limit"]
-        s.keys[key] = json.loads(r["origins"])
+        s.keys[key] = list(r["origins"])
         if r["secret"]:
             s.secrets[key] = r["secret"]
         if r["admin_hash"]:
@@ -169,155 +162,168 @@ class KeyStore:
         for table in (self.settings.keys, self.settings.secrets, self.settings.admins, self.settings.monthly_limits):
             table.pop(key, None)
         self.settings.paused.discard(key)
+        self.settings.personal.discard(key)
 
-    def _log(self, action: str, key: str, note: str = "") -> None:
-        self._db.execute("INSERT INTO audit VALUES (?,?,?,?)", (time.time(), action, key, note[:200]))
-        self._db.execute("DELETE FROM audit WHERE at < ?", (time.time() - 365 * 86400,))
+    def _log(self, db, action: str, key: str, note: str = "") -> None:
+        db.execute("INSERT INTO audit_log (app_key, action, note) VALUES (%s,%s,%s)", (key, action, note[:200]))
+        db.execute("DELETE FROM audit_log WHERE at < now() - interval '365 days'")
 
     # -- reading ----------------------------------------------------------------
-    def _row(self, key: str) -> sqlite3.Row:
-        r = self._db.execute("SELECT * FROM apps WHERE key=?", (key,)).fetchone()
+    def _row(self, db, key: str):
+        r = db.execute(APPS + " AND k.key=%s", (key,)).fetchone()
         if r is None:
             raise StoreError("There is no such app in the store. Keys from .env can't be changed here.")
         return r
 
     @staticmethod
-    def _public(r: sqlite3.Row) -> dict:
-        return {"key": r["key"], "name": r["name"], "origins": json.loads(r["origins"]), "source": "dashboard",
+    def _public(r) -> dict:
+        return {"key": r["key"], "name": r["name"], "origins": list(r["origins"]), "source": "dashboard",
                 "signed": bool(r["secret"]), "has_admin": bool(r["admin_hash"]), "disabled": bool(r["disabled"]),
                 "paused": bool(r["paused"]), "monthly_limit": r["monthly_limit"],
                 "email": r["email"], "owner": r["owner"], "plan": r["plan"],
-                "created": r["created"], "changed": r["changed"]}
+                "kind": r["kind"], "created": r["created"], "changed": r["changed"]}
 
     def list(self) -> list[dict]:
-        with self._lock:
-            rows = self._db.execute("SELECT * FROM apps ORDER BY created").fetchall()
+        with self.db.tx() as db:
+            rows = db.execute(APPS + " ORDER BY a.created_at, k.key").fetchall()
         s = self.settings
         out = [{"key": k, "name": k, "origins": list(o), "source": "env", "signed": k in s.secrets,
                 "has_admin": k in s.admins, "disabled": False, "paused": False, "monthly_limit": 0,
-                "email": "", "owner": "", "plan": "", "created": None, "changed": None}
+                "email": "", "owner": "", "plan": "", "kind": "business", "created": None, "changed": None}
                for k, o in s.keys.items() if k in self.fixed]
         return out + [self._public(r) for r in rows]
 
     def audit(self, limit: int = 30, key: str | None = None) -> list[dict]:
-        with self._lock:
-            rows = (self._db.execute("SELECT * FROM audit WHERE key=? ORDER BY at DESC LIMIT ?", (key, limit))
-                    if key else self._db.execute("SELECT * FROM audit ORDER BY at DESC LIMIT ?", (limit,))).fetchall()
+        where, args = ("WHERE app_key=%s ", (key,)) if key else ("", ())
+        with self.db.tx() as db:
+            rows = db.execute("SELECT extract(epoch FROM at)::float8 AS at, action, app_key AS key, note "
+                              f"FROM audit_log {where}ORDER BY audit_log.at DESC, id DESC LIMIT %s", (*args, limit)).fetchall()
         return [dict(r) for r in rows]
 
     # -- changing ---------------------------------------------------------------
     def create(self, name, origins, signed: bool = True, *, email: str = "", owner: str = "",
-               password: str | None = None, plan: str = "", monthly_limit: int = 0, reserve: int = 0) -> dict:
+               password: str | None = None, plan: str = "", monthly_limit: int = 0, reserve: int = 0,
+               kind: str = "business") -> dict:
         """The new app, with its secret and dashboard password. This is the only time they are shown.
         A person signing up chooses their own password (and has an email); the operator's apps get one made."""
         name, origins = check_name(name), check_origins(origins)
         email = check_email(email) if email else ""
         owner = check_owner(owner) if owner else ""
         chosen = check_password(password) if password is not None else None
-        if not signed and self.settings.host not in ("127.0.0.1", "localhost", "::1") \
+        # A personal account has no backend to sign tokens: its browser proves itself with the
+        # extension's own token instead (session.py).
+        if not signed and kind != "personal" and self.settings.host not in ("127.0.0.1", "localhost", "::1") \
                 and not self.settings.allow_unsigned:
             raise StoreError("This server is reachable from other computers, so every key needs a signing "
                             "secret. Leave 'sign in with tokens' on.")
         slug = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")[:24] or "app"
         key, secret = f"pk_{slug}_{secrets.token_hex(4)}", (new_secret() if signed else "")
         password = chosen if chosen is not None else secrets.token_urlsafe(12)
-        now = time.time()
         with self._lock:
-            if self._db.execute("SELECT COUNT(*) FROM apps").fetchone()[0] >= MAX_APPS - reserve:
-                raise StoreError("We can't take new sign-ups right now. Please contact AirHail." if reserve
-                                 else f"At most {MAX_APPS} apps.")
-            if email and self._db.execute("SELECT 1 FROM apps WHERE email=?", (email,)).fetchone():
-                raise StoreError("An account with this email already exists. Sign in instead.")
-            self._db.execute("INSERT INTO apps (key, name, origins, secret, admin_hash, disabled, created, changed, "
-                             "monthly_limit, email, owner, plan) VALUES (?,?,?,?,?,0,?,?,?,?,?,?)",
-                             (key, name, json.dumps(origins), secret, hash_password(password), now, now,
-                              int(monthly_limit), email, owner, plan))
-            self._log("created", key, f"{name} (signed up by {email})" if email else name)
-            self._db.commit()
-            self._apply(self._row(key))
+            with self.db.tx() as db:
+                if db.execute("SELECT count(*) FROM api_keys").fetchone()[0] >= MAX_APPS - reserve:
+                    raise StoreError("We can't take new sign-ups right now. Please contact AirHail." if reserve
+                                     else f"At most {MAX_APPS} apps.")
+                if email and db.execute("SELECT 1 FROM accounts WHERE email=%s", (email,)).fetchone():
+                    raise StoreError("An account with this email already exists. Sign in instead.")
+                account = db.execute("INSERT INTO accounts (email, password_hash, name) VALUES (%s,%s,%s) RETURNING id",
+                                     (email or None, hash_password(password), owner)).fetchone()[0]
+                org = db.execute("INSERT INTO organisations (kind, name, plan, monthly_limit) VALUES (%s,%s,%s,%s) "
+                                 "RETURNING id", (kind, name, plan, int(monthly_limit))).fetchone()[0]
+                db.execute("INSERT INTO memberships (account_id, org_id) VALUES (%s,%s)", (account, org))
+                app = db.execute("INSERT INTO apps (org_id, name, allowed_origins) VALUES (%s,%s,%s) RETURNING id",
+                                 (org, name, origins)).fetchone()[0]
+                db.execute("INSERT INTO api_keys (key, app_id, secret) VALUES (%s,%s,%s)", (key, app, secret))
+                self._log(db, "created", key, f"{name} (signed up by {email})" if email else name)
+                row = self._row(db, key)
+            self._apply(row)
         return {**self.get(key), "secret": secret, "password": password}
 
     def get(self, key: str) -> dict:
+        with self.db.tx() as db:
+            return self._public(self._row(db, key))
+
+    def _change(self, key: str, change) -> None:
+        """`change(db, row)` in one transaction, then bring Settings up to date."""
         with self._lock:
-            return self._public(self._row(key))
+            with self.db.tx() as db:
+                change(db, self._row(db, key))
+                row = self._row(db, key)
+            self._apply(row)
 
     def update(self, key: str, name=None, origins=None, disabled=None, monthly_limit=None, by: str = "operator") -> dict:
-        with self._lock:
-            r = self._row(key)
+        def change(db, r):
             if monthly_limit is not None and not 0 <= int(monthly_limit) <= 10_000_000:
                 raise StoreError("The monthly limit is a number of commands from 0 (no limit) to 10,000,000.")
             new = {"name": check_name(name) if name is not None else r["name"],
-                   "origins": json.dumps(check_origins(origins)) if origins is not None else r["origins"],
-                   "disabled": int(bool(disabled)) if disabled is not None else r["disabled"],
+                   "origins": check_origins(origins) if origins is not None else list(r["origins"]),
+                   "disabled": bool(disabled) if disabled is not None else r["disabled"],
                    "limit": int(monthly_limit) if monthly_limit is not None else r["monthly_limit"]}
-            self._db.execute("UPDATE apps SET name=?, origins=?, disabled=?, monthly_limit=?, changed=? WHERE key=?",
-                             (new["name"], new["origins"], new["disabled"], new["limit"], time.time(), key))
-            changes = [w for w, a, b in (("renamed", r["name"], new["name"]), ("origins changed", r["origins"], new["origins"]),
+            db.execute("UPDATE apps SET name=%s, allowed_origins=%s, changed_at=now(), "
+                       "disabled_at = CASE WHEN %s THEN coalesce(disabled_at, now()) END WHERE id=%s",
+                       (new["name"], new["origins"], new["disabled"], r["app_id"]))
+            db.execute("UPDATE organisations SET monthly_limit=%s WHERE id=%s", (new["limit"], r["org_id"]))
+            changes = [w for w, a, b in (("renamed", r["name"], new["name"]), ("origins changed", list(r["origins"]), new["origins"]),
                                          ("disabled" if new["disabled"] else "enabled", r["disabled"], new["disabled"]),
                                          (f"monthly limit {new['limit'] or 'removed'}", r["monthly_limit"], new["limit"]))
                        if a != b]
-            self._log("updated", key, ", ".join(changes) + (f" (by {by})" if by != "operator" else ""))
-            self._db.commit()
-            self._apply(self._row(key))
+            self._log(db, "updated", key, ", ".join(changes) + (f" (by {by})" if by != "operator" else ""))
+        self._change(key, change)
         return self.get(key)
 
     def set_paused(self, key: str, paused: bool, by: str = "customer") -> dict:
         """The app's own admin switches voice off or on for all its users. Different from `disabled`,
         which is the operator turning the whole app off."""
-        with self._lock:
-            r = self._row(key)
+        def change(db, r):
             if bool(r["paused"]) != paused:
-                self._db.execute("UPDATE apps SET paused=?, changed=? WHERE key=?", (int(paused), time.time(), key))
-                self._log("voice paused" if paused else "voice resumed", key, f"by {by}")
-                self._db.commit()
-                self._apply(self._row(key))
+                db.execute("UPDATE organisations SET paused=%s WHERE id=%s", (bool(paused), r["org_id"]))
+                db.execute("UPDATE apps SET changed_at=now() WHERE id=%s", (r["app_id"],))
+                self._log(db, "voice paused" if paused else "voice resumed", key, f"by {by}")
+        self._change(key, change)
         return self.get(key)
 
     def rotate_secret(self, key: str, by: str = "operator") -> str:
         """A new signing secret. Tokens made with the old one stop working at once."""
         secret = new_secret()
-        with self._lock:
-            self._row(key)
-            self._db.execute("UPDATE apps SET secret=?, changed=? WHERE key=?", (secret, time.time(), key))
-            self._log("secret rotated", key, "" if by == "operator" else f"by {by}")
-            self._db.commit()
-            self._apply(self._row(key))
+
+        def change(db, r):
+            db.execute("UPDATE api_keys SET secret=%s WHERE key=%s", (secret, key))
+            db.execute("UPDATE apps SET changed_at=now() WHERE id=%s", (r["app_id"],))
+            self._log(db, "secret rotated", key, "" if by == "operator" else f"by {by}")
+        self._change(key, change)
         return secret
+
+    def _new_password(self, key: str, password: str, action: str, note: str = "") -> None:
+        def change(db, r):
+            db.execute("UPDATE accounts SET password_hash=%s WHERE id=%s", (hash_password(password), r["account_id"]))
+            db.execute("UPDATE apps SET changed_at=now() WHERE id=%s", (r["app_id"],))
+            self._log(db, action, key, note)
+        self._change(key, change)
 
     def reset_password(self, key: str) -> str:
         password = secrets.token_urlsafe(12)
-        with self._lock:
-            self._row(key)
-            self._db.execute("UPDATE apps SET admin_hash=?, changed=? WHERE key=?",
-                             (hash_password(password), time.time(), key))
-            self._log("dashboard password reset", key)
-            self._db.commit()
-            self._apply(self._row(key))
+        self._new_password(key, password, "dashboard password reset")
         return password
 
     def key_of_email(self, email: str) -> str | None:
         """The app of the account with this email, or None."""
-        with self._lock:
-            r = self._db.execute("SELECT key FROM apps WHERE email=?", (str(email or "").strip().lower(),)).fetchone()
+        with self.db.tx() as db:
+            r = db.execute(APPS + " AND c.email=%s ORDER BY a.created_at", (str(email or "").strip().lower(),)).fetchone()
         return r["key"] if r else None
 
     def set_password(self, key: str, password: str, by: str = "customer") -> None:
         """The app's own admin chooses a new dashboard password."""
         check_password(password)
-        with self._lock:
-            self._row(key)
-            self._db.execute("UPDATE apps SET admin_hash=?, changed=? WHERE key=?",
-                             (hash_password(password), time.time(), key))
-            self._log("dashboard password changed", key, f"by {by}")
-            self._db.commit()
-            self._apply(self._row(key))
+        self._new_password(key, password, "dashboard password changed", f"by {by}")
 
     def delete(self, key: str) -> None:
         with self._lock:
-            r = self._row(key)
-            self._db.execute("DELETE FROM apps WHERE key=?", (key,))
-            self._log("deleted", key, r["name"])
-            self._db.commit()
+            with self.db.tx() as db:
+                r = self._row(db, key)
+                db.execute("DELETE FROM organisations WHERE id=%s", (r["org_id"],))     # apps and keys go with it
+                db.execute("DELETE FROM accounts WHERE id=%s AND NOT EXISTS "
+                           "(SELECT 1 FROM memberships WHERE account_id=%s)", (r["account_id"], r["account_id"]))
+                self._log(db, "deleted", key, r["name"])
             self._forget(key)
 
     # -- what the app's connections looked like, for the "is it working?" check ----------
@@ -333,12 +339,12 @@ class KeyStore:
             self._noted.clear()
         self._noted[mark] = now
         try:
-            with self._lock:
-                self._db.execute("INSERT INTO seen VALUES (?,?,?,?,?)", (now, key, result, origin[:200], detail[:200]))
-                self._db.execute("DELETE FROM seen WHERE key=? AND at NOT IN "
-                                 "(SELECT at FROM seen WHERE key=? ORDER BY at DESC LIMIT ?)", (key, key, SEEN_KEEP))
-                self._db.commit()
-        except sqlite3.Error:
+            with self.db.tx() as db:
+                db.execute("INSERT INTO connection_log (key, result, origin, detail) SELECT %s,%s,%s,%s "
+                           "WHERE EXISTS (SELECT 1 FROM api_keys WHERE key=%s)", (key, result, origin[:200], detail[:200], key))
+                db.execute("DELETE FROM connection_log WHERE key=%s AND ctid NOT IN "
+                           "(SELECT ctid FROM connection_log WHERE key=%s ORDER BY at DESC LIMIT %s)", (key, key, SEEN_KEEP))
+        except (Error, RuntimeError):
             pass                            # a note about a connection must never stop the connection
 
     def record_described(self, key: str, origin: str, manifest: dict) -> None:
@@ -347,21 +353,25 @@ class KeyStore:
                   len(manifest.get("actions", [])), len(manifest.get("tasks", [])), len(manifest.get("search", [])),
                   len(manifest.get("vocabulary") or [])]
         try:
-            with self._lock:
-                self._db.execute("INSERT OR REPLACE INTO described VALUES (?,?,?,?,?,?,?,?,?)",
-                                 (key, time.time(), origin[:200], *counts))
-                self._db.commit()
-        except sqlite3.Error:
+            with self.db.tx() as db:
+                db.execute("INSERT INTO app_manifests (key, origin, screens, queries, actions, tasks, searches, names) "
+                           "SELECT %s,%s,%s,%s,%s,%s,%s,%s WHERE EXISTS (SELECT 1 FROM api_keys WHERE key=%s) "
+                           "ON CONFLICT (key) DO UPDATE SET at=now(), origin=excluded.origin, screens=excluded.screens, "
+                           "queries=excluded.queries, actions=excluded.actions, tasks=excluded.tasks, "
+                           "searches=excluded.searches, names=excluded.names", (key, origin[:200], *counts, key))
+        except (Error, RuntimeError):
             pass
 
     def health(self, key: str, days: int = 7) -> dict:
         since = time.time() - days * 86400
-        with self._lock:
-            ok = self._db.execute("SELECT MAX(at), COUNT(*) FROM seen WHERE key=? AND result='ok' AND at>=?",
-                                  (key, since)).fetchone()
-            refused = self._db.execute(
-                "SELECT result, origin, detail, MAX(at) AS last, COUNT(*) AS n FROM seen WHERE key=? AND result!='ok' "
-                "AND at>=? GROUP BY result, origin, detail ORDER BY last DESC LIMIT 10", (key, since)).fetchall()
-            d = self._db.execute("SELECT * FROM described WHERE key=?", (key,)).fetchone()
+        with self.db.tx() as db:
+            ok = db.execute("SELECT extract(epoch FROM max(at))::float8, count(*) FROM connection_log "
+                            "WHERE key=%s AND result='ok' AND at>=to_timestamp(%s)", (key, since)).fetchone()
+            refused = db.execute(
+                "SELECT result, origin, detail, extract(epoch FROM max(at))::float8 AS last, count(*) AS n "
+                "FROM connection_log WHERE key=%s AND result!='ok' AND at>=to_timestamp(%s) "
+                "GROUP BY result, origin, detail ORDER BY last DESC LIMIT 10", (key, since)).fetchall()
+            d = db.execute("SELECT key, extract(epoch FROM at)::float8 AS at, origin, screens, queries, actions, "
+                           "tasks, searches, names FROM app_manifests WHERE key=%s", (key,)).fetchone()
         return {"last_ok": ok[0], "ok": ok[1], "refused": [dict(r) for r in refused],
                 "described": dict(d) if d else None}

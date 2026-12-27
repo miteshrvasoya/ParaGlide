@@ -1,7 +1,6 @@
 """The customer portal API: what an app's own admin (a customer) can see and do: their setup, a check that the
 integration works, a voice switch, a monthly limit, and changes that need the password again."""
 
-import sqlite3
 import sys
 from pathlib import Path
 
@@ -159,24 +158,9 @@ def test_changes_from_other_websites_are_refused(app):
     assert r.status_code == 403
 
 
-def test_databases_from_before_get_the_new_columns(tmp_path):
-    file = str(tmp_path / "old.db")
-    db = sqlite3.connect(file)
-    db.executescript("""CREATE TABLE apps (key TEXT PRIMARY KEY, name TEXT NOT NULL, origins TEXT NOT NULL,
-      secret TEXT NOT NULL DEFAULT '', admin_hash TEXT NOT NULL DEFAULT '', disabled INTEGER NOT NULL DEFAULT 0,
-      created REAL NOT NULL, changed REAL NOT NULL);
-      INSERT INTO apps VALUES ('pk_old', 'Old app', '["https://old.example"]', '', '', 0, 1, 1);""")
-    db.commit()
-    db.close()
-    with server(file=file) as c:
-        operator(c)
-        old = next(a for a in c.get("/admin/api/apps").json()["apps"] if a["key"] == "pk_old")
-        assert old["paused"] is False and old["monthly_limit"] == 0
-
-
 def test_me_names_the_app(app):
     c, made = app
-    assert c.get("/portal/api/me").json() == {"key": made["key"], "name": "eVitalRx", "editable": True, "email": "", "owner": ""}
+    assert c.get("/portal/api/me").json() == {"key": made["key"], "name": "eVitalRx", "editable": True, "email": "", "owner": "", "kind": "business"}
 
 
 def test_the_customer_can_change_their_own_password(app):

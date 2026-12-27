@@ -7,17 +7,19 @@ import { when } from "@/lib/format";
 interface Learned { product: string; name: string; hosts: string[]; private: boolean; screens: number; elements: number; last_seen: number | null; changed: number }
 interface Browser { id: number; label: string; created: number; last_used: number }
 
-export default function LearnedApps() {
+export default function MySites() {
   const [apps, setApps] = useState<Learned[] | null>(null);
   const [browsers, setBrowsers] = useState<Browser[]>([]);
+  const [sites, setSites] = useState<{ site: string; on: boolean }[]>([]);
   const [sharing, setSharing] = useState(true);
   const [code, setCode] = useState("");
   const [note, setNote] = useState("");
   const [forget, setForget] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const [l, b] = await Promise.all([api<{ apps: Learned[]; sharing: boolean }>("GET", "/learned"), api<{ browsers: Browser[] }>("GET", "/extension")]);
-    setApps(l.apps); setSharing(l.sharing); setBrowsers(b.browsers);
+    const [l, b, s] = await Promise.all([api<{ apps: Learned[]; sharing: boolean }>("GET", "/learned"), api<{ browsers: Browser[] }>("GET", "/extension"),
+      api<{ sites: { site: string; on: boolean }[] }>("GET", "/sites")]);
+    setApps(l.apps); setSharing(l.sharing); setBrowsers(b.browsers); setSites(s.sites.filter((x) => x.on));
   }, []);
   useEffect(() => { load().catch(() => setApps([])); }, [load]);
 
@@ -34,9 +36,16 @@ export default function LearnedApps() {
   return (
     <>
       <header>
-        <h1>Learned apps</h1>
+        <h1>My sites</h1>
         <p className="soft">Use voice on any website with the AirHail browser extension. AirHail learns how a site is laid out (its menus, fields and buttons), never what is in it, and remembers it for you.</p>
       </header>
+
+      <Card title="Sites AirHail is on" aside={<Badge>{sites.length} {sites.length === 1 ? "site" : "sites"}</Badge>}>
+        {sites.length === 0
+          ? <p className="soft">None yet. Sign the extension in below, then open a website and choose <b>Switch on for this site</b> from the AirHail button.</p>
+          : <ul className="facts">{sites.map((s) => <li key={s.site}><code>{s.site}</code></li>)}</ul>}
+        <p className="small">Switch a site off from the extension&apos;s settings.</p>
+      </Card>
 
       <Card title="1. Sign the extension in">
         <div className="stack">
@@ -50,7 +59,7 @@ export default function LearnedApps() {
             <ul className="facts">
               {browsers.map((b) => (
                 <li key={b.id}>{b.label || "Browser"} · signed in {when(b.created)}{b.last_used ? `, last used ${when(b.last_used)}` : ""}{" "}
-                  <button type="button" onClick={async () => { await api("DELETE", `/extension/${b.id}`); load(); }}>Sign out</button></li>
+                  <button type="button" onClick={async () => { await api("DELETE", `/extension/${b.id}`); load(); }}>Sign this browser out</button></li>
               ))}
             </ul>
           )}

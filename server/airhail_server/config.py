@@ -7,6 +7,8 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .db import LOCAL_URL
+
 ROOT = Path(__file__).resolve().parents[2]          # the repository root
 
 # Without AIRHAIL_SERVER_KEYS, one development key works, and only from pages on
@@ -62,10 +64,10 @@ class Settings:
     signup: bool = True                 # companies may make their own account in the customer portal
     free_limit: int = 500               # commands a month for an account made that way (0 = no limit)
     monthly_limits: dict[str, int] = field(default_factory=dict)
-    model_file: str = ":memory:"        # what AirHail learned about apps; from_env() sets a real file
-    keys_file: str = ":memory:"         # apps made in the dashboard; from_env() sets a real file
+    database_url: str = ""      # PostgreSQL; empty: a throwaway schema (tests). from_env() sets a real one
+    database_schema: str = ""
+    personal: set = field(default_factory=set)      # keys of customers who use the extension themselves
     stats_days: float = 90              # how long its numbers are kept; 0 = keep none
-    stats_file: str = ":memory:"        # from_env() sets a real file
     stats_text: bool = False            # also keep the words of commands that failed
     stt_provider: str = "local"         # or "gemini": recordings go to Google
     stt_model: str = "base"
@@ -89,10 +91,8 @@ class Settings:
         s.operator = os.environ.get("AIRHAIL_SERVER_OPERATOR", "").strip()
         s.signup = os.environ.get("AIRHAIL_SIGNUP", "1") != "0"
         s.free_limit = int(os.environ.get("AIRHAIL_FREE_LIMIT") or s.free_limit)
-        s.keys_file = os.environ.get("AIRHAIL_KEYS_FILE") or str(ROOT / "data" / "keys.db")
-        s.model_file = os.environ.get("AIRHAIL_MODEL_FILE") or str(ROOT / "data" / "model.db")
+        s.database_url = os.environ.get("AIRHAIL_DATABASE_URL") or LOCAL_URL
         s.stats_days = float(os.environ.get("AIRHAIL_STATS_DAYS") or s.stats_days)
-        s.stats_file = os.environ.get("AIRHAIL_STATS_FILE") or str(ROOT / "data" / "stats.db")
         s.max_message_kb = int(os.environ.get("AIRHAIL_MAX_MESSAGE_KB") or s.max_message_kb)
         s.stats_text = os.environ.get("AIRHAIL_STATS_TEXT", "") == "1"
         s.commands_per_minute = float(os.environ.get("AIRHAIL_COMMANDS_PER_MINUTE")

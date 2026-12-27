@@ -1,6 +1,6 @@
 "use strict";
 (() => {
-  // ../../sdk/web/src/audio.ts
+  // sdk/web/src/audio.ts
   var WORKLET = `
 class PgCapture extends AudioWorkletProcessor {
   process(inputs) {
@@ -135,14 +135,14 @@ registerProcessor("pg-capture", PgCapture);
     }
   };
 
-  // src/shared.ts
+  // connectors/extension/src/shared.ts
   function toBase64(data) {
     let s = "";
     for (const b of new Uint8Array(data)) s += String.fromCharCode(b);
     return btoa(s);
   }
 
-  // src/mic.ts
+  // connectors/extension/src/mic.ts
   var port = chrome.runtime.connect({ name: "mic" });
   var mic = new Mic((pcm) => port.postMessage({ t: "sound", d: toBase64(pcm) }), chrome.runtime.getURL("worklet.js"));
   var wanted = false;

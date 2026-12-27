@@ -1,0 +1,24 @@
+# The development database. Start it with:  docker compose up -d db
+# It listens on this computer only, on port 54330, so it doesn't clash with a PostgreSQL you already run.
+# The password is for this local database alone; a hosted one gets its own from the cloud's secret store.
+name: airhail
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: airhail
+      POSTGRES_PASSWORD: airhail-local-only
+      POSTGRES_DB: airhail
+    ports:
+      - "127.0.0.1:54330:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U airhail -d airhail"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  db-data:

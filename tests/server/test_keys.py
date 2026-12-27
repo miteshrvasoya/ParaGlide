@@ -3,6 +3,8 @@
 import sys
 from pathlib import Path
 
+import secrets
+
 import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
@@ -15,6 +17,7 @@ from airhail_server.admin import hash_password  # noqa: E402
 from airhail_server.app import create_app  # noqa: E402
 from airhail_server.auth import make_token  # noqa: E402
 from airhail_server.config import Settings  # noqa: E402
+from airhail_server.db import test_url  # noqa: E402
 from airhail_server.keystore import KeyStore, StoreError, check_origin  # noqa: E402
 
 OPERATOR = hash_password("boss password", rounds=1000)
@@ -23,9 +26,11 @@ ENV_KEY = "pk_env"
 SECRETS = {ENV_KEY: "e" * 40}        # the secrets of the apps made in a test
 
 
-def server(file=":memory:", **settings):
+def server(schema="", **settings):
+    if schema:                                  # a schema that stays, to start a second server on
+        settings.update(database_url=test_url(), database_schema=schema)
     s = Settings(stt=False, llm=False, demo=False, keys={ENV_KEY: ["https://env.example"]},
-                 secrets={ENV_KEY: "e" * 40}, operator=OPERATOR, keys_file=file, **settings)
+                 secrets={ENV_KEY: "e" * 40}, operator=OPERATOR, **settings)
     return TestClient(create_app(s, llm=None, log=lambda m: None))
 
 
@@ -237,13 +242,13 @@ def test_keys_from_env_cannot_be_changed_or_deleted_here():
 
 # -- remembered -----------------------------------------------------------------------
 
-def test_apps_survive_a_restart(tmp_path):
-    file = str(tmp_path / "keys.db")
+def test_apps_survive_a_restart():
+    file = "keep_" + secrets.token_hex(6)
     with server(file) as c:
         made = make(operator(c))
         c.patch(f"/admin/api/apps/{made['key']}", json={"disabled": True})
         other = make(c, "Groww", ["https://groww.example"])
-    with server(file) as c:                                      # a new process, the same file
+    with server(file) as c:                                      # a new process, the same database
         assert refused(c, made["key"])                           # still disabled
         with connect(c, other["key"], "https://groww.example") as ws:
             assert hello(ws, other["secret"], other["key"])["type"] == "ready"

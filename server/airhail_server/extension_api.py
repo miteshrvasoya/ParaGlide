@@ -68,6 +68,10 @@ class Forget(BaseModel):
     product: str | None = Field(default=None, max_length=60)
 
 
+class Sites(BaseModel):
+    sites: list[str] = Field(max_length=200)
+
+
 class Sharing(BaseModel):
     share: bool
 
@@ -101,6 +105,22 @@ def add_extension(app: FastAPI, model: ModelStore, who, again) -> None:
             raise HTTPException(404, "no such browser")
         return {"ok": True}
 
+    @app.get("/portal/api/sites")
+    def sites(request: Request):
+        """The sites their browsers have AirHail on, with what has been learned about each."""
+        ws = workspace_of(who(request))
+        learned = model.summary(ws)
+        out, seen = [], set()
+        for site in model.sites(ws):
+            product = model.product_for_host(site.split("://", 1)[1], ws)
+            found = next((a for a in learned if a["product"] == product), None)
+            seen.add(product)
+            out.append({"site": site, "on": True, "learned": found})
+        for a in learned:
+            if a["product"] not in seen:            # learned, and since switched off
+                out.append({"site": a["name"], "on": False, "learned": a})
+        return {"sites": out}
+
     @app.get("/portal/api/learned")
     def learned(request: Request):
         ws = workspace_of(who(request))
@@ -125,7 +145,14 @@ def add_extension(app: FastAPI, model: ModelStore, who, again) -> None:
         ws = codes.use(body.code.strip())
         if ws is None:
             raise HTTPException(403, "That code has expired. Get a new one in the portal.")
-        return {"token": model.make_token(ws, body.label)}
+        # The key is what the extension connects with, so their commands count for their account.
+        return {"token": model.make_token(ws, body.label), "key": ws.removeprefix("app:")}
+
+    @app.post("/v1/ext/sites")
+    def switched_on(request: Request, body: Sites):
+        ext(request)
+        model.set_sites(request.headers["authorization"][7:], body.sites)
+        return {"ok": True}
 
     @app.post("/v1/model/observations")
     async def observations(request: Request, body: Upload):

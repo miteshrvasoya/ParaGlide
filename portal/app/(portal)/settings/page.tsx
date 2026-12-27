@@ -103,7 +103,7 @@ export default function Settings() {
         <Confirmed label="Change password" success="Changed. Sign in again with the new password." onSubmit={async (password) => {
           if (next !== again) throw new Error("The two new passwords are different.");
           await api("POST", "/password", { password, new_password: next });
-          setTimeout(() => router.replace("/login/"), 800);
+          setTimeout(() => router.replace("/login/business/"), 800);
         }}>
           <div className="field">
             <label htmlFor="new">New password (at least 10 characters)</label>

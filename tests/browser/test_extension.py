@@ -463,9 +463,8 @@ def test_learning_an_app_sends_structure_and_never_values(world):
     me = requests.Session()
     me.get = lambda path, **kw: requests.Session.get(me, world.server + path, **kw)
     me.post = lambda path, **kw: requests.Session.post(me, world.server + path, **kw)
-    made = me.post("/portal/api/sign-up", json={"owner": "Priya Shah", "email": "learn@acme.example", "name": "Acme Learn",
-                                                 "password": "a good long password", "origins": ["https://app.acme.example"],
-                                                 "signed": True})
+    made = me.post("/portal/api/sign-up", json={"kind": "personal", "owner": "Priya Shah", "email": "learn@acme.example",
+                                                 "password": "a good long password"})
     assert made.status_code == 200, made.text
     code = me.post("/portal/api/extension/code").json()["code"]
     assert world.ask(t="connect", code=code) == {}
@@ -482,8 +481,84 @@ def test_learning_an_app_sends_structure_and_never_values(world):
         apps = me.get("/portal/api/learned").json()["apps"]
         time.sleep(0.3)
     assert apps and apps[0]["screens"] >= 1 and apps[0]["private"]
-    dump = "\n".join(world.app.state.model.db.iterdump())
+    dump = world.app.state.database.dump()
     assert "Asha" not in dump and "Verma" not in dump
     assert "Customer" in dump or "customer" in dump             # the field's name is structure, and was kept
+    # Where AirHail is on reaches their portal, and a command there counts for their own account.
+    assert world.classic in [s["site"] for s in me.get("/portal/api/sites").json()["sites"]]
+    world.say(page, "show late bookings", step(go("bookings")), step(done=True))
+    end = time.time() + 15
+    while time.time() < end and not me.get("/portal/api/summary").json()["totals"]["commands"]:
+        time.sleep(0.3)
+    assert me.get("/portal/api/summary").json()["totals"]["commands"] >= 1
     world.ask(t="signout")
     assert world.ask(t="learning") == {"signedIn": False}
+
+
+def test_commands_run_from_what_was_learned(world):
+    """On a site with no AirHail in it: filters and a button this browser no longer remembers, and a
+    screen that isn't in the menu, all from what the server learned."""
+    import requests
+    me = requests.Session()
+    made = me.post(world.server + "/portal/api/sign-up", json={"kind": "personal", "owner": "Ravi Nair",
+                   "email": "run@acme.example", "password": "a good long password"})
+    assert made.status_code == 200, made.text
+    code = me.post(world.server + "/portal/api/extension/code").json()["code"]
+    assert world.ask(t="connect", code=code) == {}
+    world.home.evaluate("""async () => { const s = (await chrome.storage.local.get('settings')).settings || {};
+        await chrome.storage.local.set({settings: {...s, learn: true}}); }""")
+    world.ask(t="restart")
+
+    def screens():
+        apps = me.get(world.server + "/portal/api/learned").json()["apps"]
+        return apps[0]["screens"] if apps else 0
+
+    page = world.on(world.classic, "/bookings")
+    for count, path in enumerate(("/bookings", "/bookings/new"), 1):
+        page.goto(world.classic + path)
+        end = time.time() + 15
+        while time.time() < end and screens() < count:
+            time.sleep(0.3)
+        assert screens() >= count, path
+
+    world.ask(t="disable", site=world.classic)                 # what this browser remembered is gone
+    page.close()
+    page = world.on(world.classic, "/")
+
+    def home():                                                # a fresh page, the panel up and connected
+        page.goto(world.classic + "/")
+        world.until(page, "Alt+K")
+        page.wait_for_timeout(1500)
+
+    # A filter of a screen this browser now knows nothing about.
+    late = {"tool": "navigate", "args": {"screen": "bookings", "params": {"status": "Late"}}}
+    world.say(page, "show me the bookings that are late please", step(lambda s: late, done=True))
+    page.wait_for_url("**/bookings?*status=Late*")
+
+    # A screen that no menu leads to.
+    home()
+    new = {"tool": "navigate", "args": {"screen": "learned.bookings.new"}}
+    world.say(page, "take me to where bookings are made", step(lambda s: new, done=True))
+    page.wait_for_url("**/bookings/new")
+
+    # A button on that screen, asked for from elsewhere: it asks first, on the new page.
+    def rows():
+        import re
+        return int(re.search(r"(\d+) bookings", requests.get(world.classic + "/").text).group(1))
+    before = rows()
+    save = {"tool": "action", "args": {"name": "learned.bookings.new.save-booking"}}
+    for answer in ("No", "Yes, do it"):
+        home()
+        world.say(page, "get that booking stored", step(lambda s: save, done=True))
+        page.wait_for_url("**/bookings/new")
+        world.until(page, 'Press "Save booking"?')
+        assert rows() == before
+        world.press(page, answer)
+        if answer == "No":
+            page.wait_for_timeout(1500)
+            assert rows() == before
+    page.wait_for_url("**/bookings?msg=*")
+    assert rows() == before + 1
+    with world.app.state.database.tx() as db:
+        assert db.execute("SELECT count(*) FROM locator_outcomes WHERE worked > 0").fetchone()[0] >= 1
+    world.ask(t="signout")

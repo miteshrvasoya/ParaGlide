@@ -6,7 +6,8 @@
 import { checkServer, fromBase64, pattern, readSettings, siteOf, socketUrl } from "./shared";
 declare const chrome: any;
 
-interface Page { port: any; tab: number; site: string; ws?: WebSocket; state: string }
+// `proof` is the sign-in token of a signed-in browser. It is added to "hello" here, so no page ever sees it.
+interface Page { port: any; tab: number; site: string; ws?: WebSocket; state: string; proof?: string }
 const pages = new Set<Page>();
 let mic: any;                          // port of the page that records
 let speaker: Page | undefined;         // the tab that gets the sound
@@ -39,6 +40,7 @@ const enable = (site: string) => inTurn(async () => {
   if (!on.includes(site)) {
     await chrome.storage.local.set({ sites: [...on, site] });
     await register([...on, site]);
+    void tellSites();
   }
   for (const t of await chrome.tabs.query({ url: pattern(site) })) {
     chrome.scripting.executeScript({ target: { tabId: t.id }, files: ["content.js"] }).catch(() => {});
@@ -49,6 +51,7 @@ const disable = (site: string) => inTurn(async () => {
   const on = (await sites()).filter((s) => s !== site);
   await chrome.storage.local.set({ sites: on });
   await chrome.storage.local.remove(`kept|${site}`);
+  void tellSites();
   await register(on);
   for (const p of [...pages]) if (p.site === site) { p.port.postMessage({ t: "off" }); drop(p); }
   const all = await chrome.storage.session.get(null);
@@ -76,9 +79,23 @@ chrome.permissions.onAdded.addListener(async () => {
 const waiting: any[] = [];
 let flushTimer: any;
 
-async function token(): Promise<string | undefined> {
-  return (await chrome.storage.local.get("token")).token;
+async function account(): Promise<{ token: string; key: string } | undefined> {
+  const { token, key } = await chrome.storage.local.get(["token", "key"]);
+  return token && key ? { token, key } : undefined;
 }
+const token = async () => (await account())?.token;
+
+/** So the portal can show the customer where AirHail is on. Only the sites' addresses. */
+async function tellSites(): Promise<void> {
+  const t = await token();
+  if (!t) return;
+  try {
+    await fetch(`${checkServer((await readSettings()).server)}/v1/ext/sites`, { method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${t}` }, body: JSON.stringify({ sites: await sites() }) });
+  } catch { /* told again at the next change */ }
+}
+
+const forgetAccount = () => chrome.storage.local.remove(["token", "key"]);
 
 async function learned(p: Page, o: any): Promise<void> {
   if (!(await readSettings()).learn || !(await sites()).includes(p.site) || !o || o.host !== new URL(p.site).hostname) return;
@@ -97,7 +114,7 @@ async function flush(): Promise<void> {
   try {
     const r = await fetch(`${checkServer((await readSettings()).server)}/v1/model/observations`, { method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${t}` }, body: JSON.stringify({ observations: batch }) });
-    if (r.status === 401) await chrome.storage.local.remove("token");           // signed out in the portal
+    if (r.status === 401) await forgetAccount();                                // signed out in the portal
   } catch { /* the server is away: the next screen tries again */ }
   if (waiting.length) flushTimer = setTimeout(flush, 5000);
 }
@@ -106,7 +123,10 @@ async function connect(code: string): Promise<void> {
   const r = await fetch(`${checkServer((await readSettings()).server)}/v1/ext/connect`, { method: "POST",
     headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: code.trim(), label: "Browser extension" }) });
   if (!r.ok) throw new Error(r.status === 403 ? "That code has expired or was already used. Get a new one in the portal." : "The server refused. Is the address right?");
-  await chrome.storage.local.set({ token: (await r.json()).token });
+  const { token, key } = await r.json();
+  await chrome.storage.local.set({ token, key });
+  await tellSites();
+  restart();
 }
 
 // -- pages ----------------------------------------------------------------------
@@ -148,7 +168,7 @@ function drop(p: Page): void {
 async function onMessage(p: Page, m: any): Promise<void> {
   switch (m?.t) {
     case "open": return open(p);
-    case "text": if (p.ws?.readyState === WebSocket.OPEN) p.ws.send(String(m.d)); return;
+    case "text": if (p.ws?.readyState === WebSocket.OPEN) p.ws.send(proven(p, String(m.d))); return;
     case "sound": if (p.ws?.readyState === WebSocket.OPEN) p.ws.send(fromBase64(String(m.d))); return;
     case "close": p.ws?.close(); return;
     case "mic": return m.on ? startMic(p) : speaker === p ? stopMic() : undefined;
@@ -170,13 +190,24 @@ async function open(p: Page): Promise<void> {
   p.ws?.close();
   const closed = (code: number, reason = "") => { if (pages.has(p)) p.port.postMessage({ t: "closed", code, reason }); };
   let ws: WebSocket;
-  try { ws = new WebSocket(socketUrl(await readSettings())); } catch { return closed(1006); }
+  try {
+    // Signed in: connect as that customer, so what they do counts for their account.
+    const [settings, mine] = [await readSettings(), await account()];
+    p.proof = mine?.token;
+    ws = new WebSocket(socketUrl(mine ? { ...settings, key: mine.key } : settings));
+  } catch { return closed(1006); }
   if (!pages.has(p)) return ws.close();
   p.ws = ws;
   const mine = () => p.ws === ws && pages.has(p);
   ws.onopen = () => { if (mine()) p.port.postMessage({ t: "opened" }); };
   ws.onmessage = (e) => { if (mine() && typeof e.data === "string") p.port.postMessage({ t: "text", d: e.data }); };
   ws.onclose = (e) => { if (mine()) { p.ws = undefined; closed(e.code, e.reason); } };
+}
+
+/** A signed-in browser shows its token, and which site it is on, with each "hello"; everything else passes as it is. */
+function proven(p: Page, d: string): string {
+  if (!p.proof || !d.startsWith('{"type":"hello"')) return d;
+  return JSON.stringify({ ...JSON.parse(d), token: p.proof, site: p.site });
 }
 
 chrome.tabs.onRemoved.addListener(async (id: number) => {
@@ -225,6 +256,11 @@ function onMicPage(port: any): void {
   port.postMessage({ on: !!speaker });
 }
 
+/** Every page connects again, with what is set now. */
+function restart(): void {
+  for (const p of [...pages]) { p.port.postMessage({ t: "restart" }); drop(p); }
+}
+
 // -- the popup and the settings page --------------------------------------------
 chrome.runtime.onMessage.addListener((m: any, sender: any, reply: (r: any) => void) => {
   // Not from the script in a page: those have the page's address.
@@ -238,11 +274,9 @@ chrome.runtime.onMessage.addListener((m: any, sender: any, reply: (r: any) => vo
       case "disable": await disable(String(m.site)); return {};
       case "show": page?.port.postMessage({ t: "show" }); return { ok: !!page };
       case "connect": await connect(String(m.code)); return {};
-      case "signout": await chrome.storage.local.remove("token"); waiting.length = 0; return {};
+      case "signout": await forgetAccount(); waiting.length = 0; restart(); return {};
       case "learning": return { signedIn: !!(await token()) };
-      case "restart":                                 // the settings changed
-        for (const p of [...pages]) { p.port.postMessage({ t: "restart" }); drop(p); }
-        return {};
+      case "restart": restart(); return {};           // the settings changed
     }
   };
   work().then(reply, (e) => reply({ error: String(e?.message || e) }));

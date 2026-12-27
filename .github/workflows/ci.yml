@@ -61,6 +61,11 @@ jobs:
           node connectors/extension/build.mjs
           python website/build.py
           (cd portal && npm ci && npm run build)
+      - name: Start a PostgreSQL for the tests (the runner comes with one installed)
+        shell: pwsh
+        run: |
+          & "$env:PGBIN\initdb.exe" -D "$env:RUNNER_TEMP\pg" -U airhail -A trust
+          & "$env:PGBIN\pg_ctl.exe" -D "$env:RUNNER_TEMP\pg" -o "-p 54330 -c listen_addresses=127.0.0.1" -l "$env:RUNNER_TEMP\pg.log" -w start
       - name: Tests (the browser ones use the Edge and Chrome already on the runner)
         run: python -m pytest -q -p no:cacheprovider
       - name: The sample command sets must have no wrong instant answers

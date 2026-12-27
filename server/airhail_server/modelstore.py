@@ -17,13 +17,14 @@ import hashlib
 import json
 import re
 import secrets
-import sqlite3
 import threading
 import time
-from pathlib import Path
 
 from airhail_core import appmodel, protocol
 from airhail_core.appmodel import slug
+
+from .db import Database
+from .learned import spec
 
 SOURCES = {"extension": 1, "recorded": 2, "authored": 3, "sdk": 4}
 PROMOTE_K = 3                       # different workspaces that must agree
@@ -32,39 +33,10 @@ KEEP_OBSERVATIONS_DAYS = 30
 MAX_PRODUCTS = 2000
 MAX_OWN_PRODUCTS = 50                # sites one workspace can add on its own
 MAX_TOKENS = 10
+MAX_SITES = 100
+KEEP_RELEASES = 10
+SITE = re.compile(r"^https?://[a-z0-9.-]{1,253}(:\d{1,5})?$")
 HOST = re.compile(r"^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$")
-
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS products (
-  id TEXT PRIMARY KEY, name TEXT NOT NULL, host_patterns TEXT NOT NULL DEFAULT '[]',
-  visibility TEXT NOT NULL DEFAULT 'shared', owner_workspace TEXT NOT NULL DEFAULT '',
-  status TEXT NOT NULL DEFAULT 'active', created REAL NOT NULL);
-CREATE TABLE IF NOT EXISTS workspaces (id TEXT PRIMARY KEY, share INTEGER NOT NULL DEFAULT 1, created REAL NOT NULL);
-CREATE TABLE IF NOT EXISTS screens (
-  id INTEGER PRIMARY KEY, product TEXT NOT NULL, workspace TEXT NOT NULL DEFAULT '', key TEXT NOT NULL,
-  title TEXT NOT NULL DEFAULT '', group_path TEXT NOT NULL DEFAULT '', route TEXT NOT NULL DEFAULT '',
-  kind TEXT NOT NULL DEFAULT 'other', signature TEXT NOT NULL DEFAULT '', columns TEXT NOT NULL DEFAULT '[]',
-  filters TEXT NOT NULL DEFAULT '[]', source TEXT NOT NULL DEFAULT 'extension', rank INTEGER NOT NULL DEFAULT 1,
-  seen INTEGER NOT NULL DEFAULT 0, tenants INTEGER NOT NULL DEFAULT 1, drift INTEGER NOT NULL DEFAULT 0,
-  first_seen REAL NOT NULL, last_seen REAL NOT NULL, stale INTEGER NOT NULL DEFAULT 0,
-  UNIQUE (product, workspace, key));
-CREATE TABLE IF NOT EXISTS elements (
-  id INTEGER PRIMARY KEY, screen_id INTEGER NOT NULL REFERENCES screens(id) ON DELETE CASCADE,
-  key TEXT NOT NULL, kind TEXT NOT NULL, role TEXT NOT NULL DEFAULT '', label TEXT NOT NULL DEFAULT '',
-  type TEXT NOT NULL DEFAULT '', required INTEGER NOT NULL DEFAULT 0, risk TEXT NOT NULL DEFAULT 'confirm',
-  options TEXT, locators TEXT NOT NULL DEFAULT '[]', source TEXT NOT NULL DEFAULT 'extension',
-  rank INTEGER NOT NULL DEFAULT 1, seen INTEGER NOT NULL DEFAULT 0, missed INTEGER NOT NULL DEFAULT 0,
-  last_seen REAL NOT NULL, stale INTEGER NOT NULL DEFAULT 0, UNIQUE (screen_id, key));
-CREATE TABLE IF NOT EXISTS observations (id INTEGER PRIMARY KEY, product TEXT NOT NULL, workspace TEXT NOT NULL,
-  at REAL NOT NULL, signature TEXT NOT NULL, payload TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS vocabulary (workspace TEXT NOT NULL, product TEXT NOT NULL, value TEXT NOT NULL,
-  added REAL NOT NULL, PRIMARY KEY (workspace, product, value));
-CREATE TABLE IF NOT EXISTS ext_tokens (id INTEGER PRIMARY KEY, hash TEXT NOT NULL UNIQUE, workspace TEXT NOT NULL,
-  label TEXT NOT NULL DEFAULT '', created REAL NOT NULL, last_used REAL NOT NULL DEFAULT 0);
-CREATE INDEX IF NOT EXISTS screens_lookup ON screens (product, workspace);
-CREATE INDEX IF NOT EXISTS obs_at ON observations (at);
-"""
-
 
 def _json(value) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
@@ -77,16 +49,10 @@ def _camel(text: str) -> str:
 
 
 class ModelStore:
-    def __init__(self, path: str | Path = ":memory:", clock=time.time):
+    def __init__(self, database: Database | None = None, clock=time.time):
         self.clock = clock
-        self.lock = threading.RLock()
-        if str(path) != ":memory:":
-            Path(path).parent.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(str(path), check_same_thread=False)
-        self.db.row_factory = sqlite3.Row
-        self.db.execute("PRAGMA foreign_keys = ON")
-        self.db.execute("PRAGMA secure_delete = ON")          # deleted knowledge is really gone
-        self.db.executescript(SCHEMA)
+        self.lock = threading.RLock()           # writes that read first wait their turn
+        self.db = database or Database()
 
     # -- products ------------------------------------------------------------------------------
     def add_product(self, ident: str, name: str, hosts: list[str], *, visibility: str = "shared",
@@ -97,18 +63,22 @@ class ModelStore:
         if visibility == "private" and not owner_workspace:
             raise ValueError("a private product belongs to a workspace")
         hosts = [h.strip().lower() for h in hosts if h.strip()]
-        with self.lock, self.db:
-            if self.db.execute("SELECT COUNT(*) FROM products").fetchone()[0] >= MAX_PRODUCTS:
+        with self.lock, self.db.tx() as db:
+            if db.execute("SELECT count(*) FROM products").fetchone()[0] >= MAX_PRODUCTS:
                 raise ValueError("too many products")
-            self.db.execute("INSERT OR REPLACE INTO products VALUES (?,?,?,?,?,'active',COALESCE("
-                            "(SELECT created FROM products WHERE id=?),?))",
-                            (ident, name.strip()[:80], _json(hosts), visibility, owner_workspace, ident, self.clock()))
+            db.execute("INSERT INTO products VALUES (%s,%s,%s,%s,%s,'active',%s) ON CONFLICT (id) DO UPDATE SET "
+                       "name=excluded.name, host_patterns=excluded.host_patterns, visibility=excluded.visibility, "
+                       "owner_workspace=excluded.owner_workspace, status=excluded.status",
+                       (ident, name.strip()[:80], _json(hosts), visibility, owner_workspace, self.clock()))
         return ident
 
     def product_for_host(self, host: str, workspace: str = "") -> str | None:
         """The product a website belongs to: "app.groww.in" matches "groww.in" and "*.groww.in"."""
         host = (host or "").lower().split(":")[0]
-        for row in self.db.execute("SELECT id, host_patterns, visibility, owner_workspace FROM products WHERE status='active'"):
+        with self.db.tx() as db:
+            rows = db.execute("SELECT id, host_patterns, visibility, owner_workspace FROM products "
+                              "WHERE status='active' ORDER BY created, id").fetchall()
+        for row in rows:
             if row["visibility"] == "private" and row["owner_workspace"] != workspace:
                 continue
             for p in json.loads(row["host_patterns"]):
@@ -127,7 +97,8 @@ class ModelStore:
         if found:
             return found
         with self.lock:
-            own = self.db.execute("SELECT COUNT(*) FROM products WHERE owner_workspace=?", (workspace,)).fetchone()[0]
+            with self.db.tx(workspace) as db:
+                own = db.execute("SELECT count(*) FROM products WHERE owner_workspace=%s", (workspace,)).fetchone()[0]
             if own >= MAX_OWN_PRODUCTS:
                 return None
             return self.add_product(host, host, [host], visibility="private", owner_workspace=workspace)
@@ -136,52 +107,72 @@ class ModelStore:
     def make_token(self, workspace: str, label: str = "") -> str:
         """A token for one browser. Only a hash is kept, so a copy of the database can't be used."""
         token = "axt_" + secrets.token_urlsafe(32)
-        with self.lock, self.db:
-            self._touch_workspace(workspace)
-            rows = self.db.execute("SELECT id FROM ext_tokens WHERE workspace=? ORDER BY created", (workspace,)).fetchall()
+        with self.lock, self.db.tx(workspace) as db:
+            self._touch_workspace(db, workspace)
+            rows = db.execute("SELECT id FROM ext_tokens WHERE workspace=%s ORDER BY created, id", (workspace,)).fetchall()
             for old in rows[:max(0, len(rows) - MAX_TOKENS + 1)]:         # the oldest browsers are signed out
-                self.db.execute("DELETE FROM ext_tokens WHERE id=?", (old["id"],))
-            self.db.execute("INSERT INTO ext_tokens (hash, workspace, label, created) VALUES (?,?,?,?)",
-                            (hashlib.sha256(token.encode()).hexdigest(), workspace, label[:60], self.clock()))
+                db.execute("DELETE FROM ext_tokens WHERE id=%s", (old["id"],))
+            db.execute("INSERT INTO ext_tokens (hash, workspace, label, created) VALUES (%s,%s,%s,%s)",
+                       (hashlib.sha256(token.encode()).hexdigest(), workspace, label[:60], self.clock()))
         return token
 
     def token_workspace(self, token: str) -> str | None:
         h = hashlib.sha256((token or "").encode()).hexdigest()
-        row = self.db.execute("SELECT id, workspace, last_used FROM ext_tokens WHERE hash=?", (h,)).fetchone()
-        if row is None:
-            return None
-        if self.clock() - row["last_used"] > 300:
-            with self.lock, self.db:
-                self.db.execute("UPDATE ext_tokens SET last_used=? WHERE id=?", (self.clock(), row["id"]))
+        with self.db.tx() as db:                    # before we know whose it is
+            row = db.execute("SELECT id, workspace, last_used FROM ext_tokens WHERE hash=%s", (h,)).fetchone()
+            if row is None:
+                return None
+            if self.clock() - row["last_used"] > 300:
+                db.execute("UPDATE ext_tokens SET last_used=%s WHERE id=%s", (self.clock(), row["id"]))
         return row["workspace"]
 
     def tokens(self, workspace: str) -> list[dict]:
-        return [dict(r) for r in self.db.execute(
-            "SELECT id, label, created, last_used FROM ext_tokens WHERE workspace=? ORDER BY created DESC", (workspace,))]
+        with self.db.tx(workspace) as db:
+            return [dict(r) for r in db.execute(
+                "SELECT id, label, created, last_used FROM ext_tokens WHERE workspace=%s ORDER BY created DESC, id DESC",
+                (workspace,))]
+
+    def set_sites(self, token: str, sites: list[str]) -> None:
+        """The sites one browser has the extension switched on for, as it last told us."""
+        h = hashlib.sha256((token or "").encode()).hexdigest()
+        with self.lock, self.db.tx() as db:
+            row = db.execute("SELECT id, workspace FROM ext_tokens WHERE hash=%s", (h,)).fetchone()
+            if row is None:
+                return
+            clean = sorted({s.lower() for s in sites if isinstance(s, str) and SITE.match(s.lower())})[:MAX_SITES]
+            with self.db.tx(row["workspace"]) as mine:
+                mine.execute("DELETE FROM ext_sites WHERE token=%s", (row["id"],))
+                for s in clean:
+                    mine.execute("INSERT INTO ext_sites VALUES (%s,%s,%s,%s)", (row["id"], row["workspace"], s, self.clock()))
+
+    def sites(self, workspace: str) -> list[str]:
+        with self.db.tx(workspace) as db:
+            return [r[0] for r in db.execute(
+                'SELECT site FROM ext_sites WHERE workspace=%s GROUP BY site ORDER BY site COLLATE "C"', (workspace,))]
 
     def revoke_token(self, workspace: str, ident: int) -> bool:
-        with self.lock, self.db:
-            return self.db.execute("DELETE FROM ext_tokens WHERE id=? AND workspace=?", (ident, workspace)).rowcount > 0
+        with self.lock, self.db.tx(workspace) as db:          # its sites go with it
+            return db.execute("DELETE FROM ext_tokens WHERE id=%s AND workspace=%s", (ident, workspace)).rowcount > 0
 
     def sharing(self, workspace: str) -> bool:
-        r = self.db.execute("SELECT share FROM workspaces WHERE id=?", (workspace,)).fetchone()
+        with self.db.tx(workspace) as db:
+            r = db.execute("SELECT share FROM workspaces WHERE id=%s", (workspace,)).fetchone()
         return True if r is None else bool(r["share"])
 
     def summary(self, workspace: str) -> list[dict]:
         """What AirHail knows about this workspace's apps, for the customer to see."""
         out = []
-        for p in self.db.execute("SELECT * FROM products WHERE status='active'"):
-            mine = self.db.execute(
-                "SELECT COUNT(*) n, MAX(last_seen) at, SUM(stale) stale FROM screens WHERE product=? AND workspace=?",
-                (p["id"], workspace)).fetchone()
-            if not mine["n"]:
-                continue
-            els = self.db.execute("SELECT COUNT(*) FROM elements WHERE stale=0 AND screen_id IN "
-                                  "(SELECT id FROM screens WHERE product=? AND workspace=?)", (p["id"], workspace)).fetchone()[0]
-            out.append({"product": p["id"], "name": p["name"], "hosts": json.loads(p["host_patterns"]),
-                        "private": p["visibility"] == "private", "screens": mine["n"], "elements": els,
-                        "last_seen": mine["at"], "changed": self.db.execute(
-                            "SELECT COUNT(*) FROM screens WHERE product=? AND workspace=? AND drift>0", (p["id"], workspace)).fetchone()[0]})
+        with self.db.tx(workspace) as db:
+            for p in db.execute("SELECT * FROM products WHERE status='active' ORDER BY created, id").fetchall():
+                mine = db.execute("SELECT count(*) AS n, max(last_seen) AS at, count(*) FILTER (WHERE drift>0) AS changed "
+                                  "FROM screens WHERE product=%s AND workspace=%s", (p["id"], workspace)).fetchone()
+                if not mine["n"]:
+                    continue
+                els = db.execute("SELECT count(*) FROM elements WHERE stale=0 AND screen_id IN "
+                                 "(SELECT id FROM screens WHERE product=%s AND workspace=%s)", (p["id"], workspace)).fetchone()[0]
+                out.append({"product": p["id"], "name": p["name"], "hosts": json.loads(p["host_patterns"]),
+                            "private": p["visibility"] == "private", "screens": mine["n"], "elements": els,
+                            "last_seen": mine["at"], "changed": mine["changed"]})
         return sorted(out, key=lambda x: -(x["last_seen"] or 0))
 
     def visible(self, product: str, workspace: str) -> bool:
@@ -190,19 +181,20 @@ class ModelStore:
 
     def set_status(self, product: str, status: str) -> None:
         """The kill switch: a product that is not "active" is neither learned nor compiled."""
-        with self.lock, self.db:
-            self.db.execute("UPDATE products SET status=? WHERE id=?", (status, product))
+        with self.lock, self.db.tx() as db:
+            db.execute("UPDATE products SET status=%s WHERE id=%s", (status, product))
 
     def _product(self, product: str):
-        return self.db.execute("SELECT * FROM products WHERE id=?", (product,)).fetchone()
+        with self.db.tx() as db:
+            return db.execute("SELECT * FROM products WHERE id=%s", (product,)).fetchone()
 
     def set_sharing(self, workspace: str, share: bool) -> None:
-        with self.lock, self.db:
-            self.db.execute("INSERT INTO workspaces VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET share=excluded.share",
-                            (workspace, int(share), self.clock()))
+        with self.lock, self.db.tx(workspace) as db:
+            db.execute("INSERT INTO workspaces VALUES (%s,%s,%s) ON CONFLICT(id) DO UPDATE SET share=excluded.share",
+                       (workspace, int(share), self.clock()))
 
-    def _touch_workspace(self, workspace: str) -> None:
-        self.db.execute("INSERT OR IGNORE INTO workspaces VALUES (?,1,?)", (workspace, self.clock()))
+    def _touch_workspace(self, db, workspace: str) -> None:
+        db.execute("INSERT INTO workspaces VALUES (%s,1,%s) ON CONFLICT DO NOTHING", (workspace, self.clock()))
 
     # -- learning ------------------------------------------------------------------------------
     def ingest(self, workspace: str, raw: dict, *, source: str = "extension") -> dict:
@@ -217,35 +209,35 @@ class ModelStore:
         if product is None or product["status"] != "active":
             report["dropped"].append({"what": "observation", "why": "unknown or switched-off product"})
             return report
-        with self.lock, self.db:
-            self._touch_workspace(workspace)
-            report["drift"] = self._merge(clean["product"], workspace, clean, source)
-            self.db.execute("INSERT INTO observations (product, workspace, at, signature, payload) VALUES (?,?,?,?,?)",
-                            (clean["product"], workspace, self.clock(), clean["signature"], _json(clean)))
+        with self.lock, self.db.tx(workspace) as db:
+            self._touch_workspace(db, workspace)
+            report["drift"] = self._merge(db, clean["product"], workspace, clean, source)
+            db.execute("INSERT INTO observations (product, workspace, at, signature, payload) VALUES (%s,%s,%s,%s,%s)",
+                       (clean["product"], workspace, self.clock(), clean["signature"], _json(clean)))
         report.update(accepted=True, screen=clean["key"])
         return report
 
-    def _merge(self, product: str, workspace: str, obs: dict, source: str) -> bool:
+    def _merge(self, db, product: str, workspace: str, obs: dict, source: str) -> bool:
         now, rank = self.clock(), SOURCES.get(source, 1)
-        row = self.db.execute("SELECT * FROM screens WHERE product=? AND workspace=? AND key=?",
+        row = db.execute("SELECT * FROM screens WHERE product=%s AND workspace=%s AND key=%s",
                               (product, workspace, obs["key"])).fetchone()
         group = " > ".join(obs["nav_path"][:-1])
         title = obs["title"] or (obs["nav_path"][-1] if obs["nav_path"] else "")
         columns = [c for t in obs["tables"] for c in t["columns"]]
         drift = False
         if row is None:
-            sid = self.db.execute(
+            sid = db.execute(
                 "INSERT INTO screens (product, workspace, key, title, group_path, route, kind, signature, columns, filters,"
-                " source, rank, seen, first_seen, last_seen) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)",
+                " source, rank, seen, first_seen, last_seen) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,1,%s,%s) RETURNING id",
                 (product, workspace, obs["key"], title, group, obs["route"], obs["kind"], obs["signature"],
-                 _json(columns), _json(obs["filters"]), source, rank, now, now)).lastrowid
+                 _json(columns), _json(obs["filters"]), source, rank, now, now)).fetchone()[0]
         else:
             sid = row["id"]
             drift = bool(row["signature"]) and row["signature"] != obs["signature"] and rank >= row["rank"]
             better = rank >= row["rank"]                      # a lower source only fills what is empty
-            self.db.execute(
-                "UPDATE screens SET title=?, group_path=?, kind=?, signature=?, columns=?, filters=?, source=?, rank=?,"
-                " seen=seen+1, drift=drift+?, last_seen=?, stale=0 WHERE id=?",
+            db.execute(
+                "UPDATE screens SET title=%s, group_path=%s, kind=%s, signature=%s, columns=%s, filters=%s, source=%s, rank=%s,"
+                " seen=seen+1, drift=drift+%s, last_seen=%s, stale=0 WHERE id=%s",
                 (title if better and title else row["title"] or title,
                  group if better and group else row["group_path"] or group,
                  obs["kind"] if better and obs["kind"] != "other" else row["kind"],
@@ -256,30 +248,30 @@ class ModelStore:
         have = set()
         for e in obs["elements"]:
             have.add(e["key"])
-            old = self.db.execute("SELECT * FROM elements WHERE screen_id=? AND key=?", (sid, e["key"])).fetchone()
+            old = db.execute("SELECT * FROM elements WHERE screen_id=%s AND key=%s", (sid, e["key"])).fetchone()
             options = _json(e["options"]) if "options" in e else None
             if old is None:
-                self.db.execute(
+                db.execute(
                     "INSERT INTO elements (screen_id, key, kind, role, label, type, required, risk, options, locators,"
-                    " source, rank, seen, last_seen) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,1,?)",
+                    " source, rank, seen, last_seen) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,1,%s)",
                     (sid, e["key"], e["kind"], e["role"], e["label"], e.get("type", ""), int(e["required"]), e["risk"],
                      options, _json(e["locators"]), source, rank, now))
             else:
                 better = rank >= old["rank"]
                 # a stricter risk always wins, whoever said it
                 risk = max(e["risk"], old["risk"], key=("safe", "confirm", "blocked").index)
-                self.db.execute(
-                    "UPDATE elements SET role=?, label=?, type=?, required=?, risk=?, options=?, locators=?, source=?, rank=?,"
-                    " seen=seen+1, missed=0, last_seen=?, stale=0 WHERE id=?",
+                db.execute(
+                    "UPDATE elements SET role=%s, label=%s, type=%s, required=%s, risk=%s, options=%s, locators=%s, source=%s, rank=%s,"
+                    " seen=seen+1, missed=0, last_seen=%s, stale=0 WHERE id=%s",
                     (e["role"] if better and e["role"] else old["role"], e["label"] or old["label"],
                      e.get("type", "") if better and e.get("type") else old["type"], int(e["required"]), risk,
                      options if better and options else old["options"],
                      _json(e["locators"]) if better and e["locators"] else old["locators"],
                      source if better else old["source"], max(rank, old["rank"]), now, old["id"]))
-        for old in self.db.execute("SELECT id, key, missed FROM elements WHERE screen_id=?", (sid,)).fetchall():
+        for old in db.execute("SELECT id, key, missed FROM elements WHERE screen_id=%s ORDER BY id", (sid,)).fetchall():
             if old["key"] not in have:                        # known, but not on this screen today
                 missed = old["missed"] + 1
-                self.db.execute("UPDATE elements SET missed=?, stale=? WHERE id=?",
+                db.execute("UPDATE elements SET missed=%s, stale=%s WHERE id=%s",
                                 (missed, int(missed >= STALE_AFTER), old["id"]))
         return drift
 
@@ -287,8 +279,8 @@ class ModelStore:
         """An ERP's own description (what its SDK sends in `hello`) is the best source there is."""
         manifest = protocol.normalize_manifest(manifest)
         n = 0
-        with self.lock, self.db:
-            self._touch_workspace(workspace)
+        with self.lock, self.db.tx(workspace) as db:
+            self._touch_workspace(db, workspace)
             for s in manifest["screens"]:
                 fields = [{"kind": "field", "label": name, "type": {"enum": "choice", "boolean": "checkbox"}.get(p["type"], p["type"]),
                            "options": p.get("enum"), "locators": []} for name, p in s["params"].items()]
@@ -297,7 +289,7 @@ class ModelStore:
                     "nav_path": [s["group"], s["title"]] if s["group"] else [s["title"]], "elements": fields, "tables": []})
                 if obs:
                     obs["key"] = slug(s["id"], 80) or obs["key"]
-                    self._merge(product, workspace, obs, "sdk")
+                    self._merge(db, product, workspace, obs, "sdk")
                     n += 1
             for name in manifest["vocabulary"]:
                 self.add_vocabulary(workspace, product, name)
@@ -306,14 +298,16 @@ class ModelStore:
     def add_vocabulary(self, workspace: str, product: str, value: str) -> None:
         value = appmodel.words(value, 60)
         if value:
-            with self.lock, self.db:
-                self.db.execute("INSERT OR IGNORE INTO vocabulary VALUES (?,?,?,?)", (workspace, product, value, self.clock()))
+            with self.lock, self.db.tx(workspace) as db:
+                db.execute("INSERT INTO vocabulary VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING",
+                           (workspace, product, value, self.clock()))
 
     # -- reading -------------------------------------------------------------------------------
-    def _screens(self, product: str, workspace: str) -> list[dict]:
+    def _screens(self, db, product: str, workspace: str) -> list[dict]:
         out = []
-        for s in self.db.execute("SELECT * FROM screens WHERE product=? AND workspace=? AND stale=0", (product, workspace)):
-            els = [dict(e) for e in self.db.execute("SELECT * FROM elements WHERE screen_id=? AND stale=0", (s["id"],))]
+        for s in db.execute("SELECT * FROM screens WHERE product=%s AND workspace=%s AND stale=0 ORDER BY id",
+                            (product, workspace)).fetchall():
+            els = [dict(e) for e in db.execute("SELECT * FROM elements WHERE screen_id=%s AND stale=0 ORDER BY id", (s["id"],))]
             for e in els:
                 e["options"] = json.loads(e["options"]) if e["options"] else None
                 e["locators"] = json.loads(e["locators"])
@@ -325,8 +319,11 @@ class ModelStore:
         row = self._product(product)
         if row is None or row["status"] != "active":
             return []
-        merged: dict[str, dict] = {s["key"]: s for s in self._screens(product, "")}
-        for s in self._screens(product, workspace) if workspace else []:
+        with self.db.tx(workspace) as db:
+            shared = self._screens(db, product, "")
+            own = self._screens(db, product, workspace) if workspace else []
+        merged: dict[str, dict] = {s["key"]: s for s in shared}
+        for s in own:
             base = merged.get(s["key"])
             if base:
                 keep = {e["key"]: e for e in base["elements"]}
@@ -338,16 +335,26 @@ class ModelStore:
         return sorted(merged.values(), key=lambda s: (s["group_path"], s["title"]))
 
     def vocabulary(self, workspace: str, product: str) -> list[str]:
-        return [r[0] for r in self.db.execute("SELECT value FROM vocabulary WHERE workspace=? AND product=? ORDER BY value",
-                                              (workspace, product))]
+        with self.db.tx(workspace) as db:
+            return [r[0] for r in db.execute(
+                'SELECT value FROM vocabulary WHERE workspace=%s AND product=%s ORDER BY value COLLATE "C"', (workspace, product))]
 
     def compile_manifest(self, product: str, workspace: str) -> dict:
         """The model, as the manifest an ERP's SDK would have sent. The planner needs nothing else."""
+        return protocol.normalize_manifest(self._compile(product, workspace)[0])
+
+    def _compile(self, product: str, workspace: str, order=lambda element: element["locators"]) -> tuple[dict, dict]:
+        """(the manifest, where each of its screens and buttons is and how to find it)."""
         row = self._product(product)
         raw = {"app": {"name": row["name"] if row else product, "description": ""}, "screens": [], "actions": [],
                "vocabulary": self.vocabulary(workspace, product)}
+        targets: dict = {"screens": {}, "actions": {}}
+
+        def find(e) -> dict:
+            return {"element": e["id"], "label": e["label"], "type": e.get("type", ""), "locators": order(e)}
+
         for s in self.view(product, workspace):
-            params = {}
+            params, fields = {}, {}
             for e in s["elements"]:
                 kind = {"choice": "enum", "radio": "enum", "checkbox": "boolean", "number": "number", "date": "date",
                         "text": "string", "search": "string", "email": "string"}.get(e.get("type", ""))
@@ -360,17 +367,75 @@ class ModelStore:
                     params[name] = {"type": "enum", "enum": e["options"]}
                 else:
                     params[name] = {"type": kind}
+                fields[name] = find(e)
             sid = re.sub(r"[^A-Za-z0-9_.\-]", "_", s["key"])
             if not sid[:1].isalpha():
                 sid = "s" + sid
-            raw["screens"].append({"id": sid, "title": s["title"] or s["key"], "group": s["group_path"].split(" > ")[0],
+            title = s["title"] or s["key"]
+            raw["screens"].append({"id": sid, "title": title, "group": s["group_path"].split(" > ")[0],
                                    "description": "", "params": params, "auto": s["confidence"] < 0.8})
+            place = {"route": s["route"], "title": title}
+            targets["screens"][sid] = {**place, "fields": fields}
             for e in s["elements"]:
                 if e["kind"] == "button":
-                    raw["actions"].append({"id": f"{sid}.{slug(e['label']) or 'button'}", "title": e["label"],
-                                           "description": f"on {s['title'] or s['key']}", "risk": e["risk"]})
+                    aid = f"{sid}.{slug(e['label']) or 'button'}"
+                    raw["actions"].append({"id": aid, "title": e["label"], "description": f"on {title}", "risk": e["risk"]})
+                    if e["risk"] != "blocked":
+                        targets["actions"][aid] = {**place, "button": find(e), "risk": e["risk"]}
         raw["actions"] = list({a["id"]: a for a in raw["actions"]}.values())
-        return protocol.normalize_manifest(raw)
+        return raw, targets
+
+    # -- releases: what is served, and taking it back ----------------------------------------------
+    def release(self, product: str, workspace: str) -> dict:
+        """{version, screens, actions, targets} for this customer. A new version is kept whenever
+        what was learned, or the order of the ways to find something, has changed."""
+        with self.db.tx(workspace) as db:
+            record = {(r["element_id"], r["locator"]): (r["worked"], r["failed"])
+                      for r in db.execute("SELECT element_id, locator, worked, failed FROM locator_outcomes WHERE workspace=%s",
+                                          (workspace,))}
+
+        def order(e):
+            def standing(locator):                     # proven first, untried next, failing last
+                worked, failed = record.get((e["id"], spec(locator)), (0, 0))
+                return 0 if worked > failed else 2 if failed else 1
+            return sorted(e["locators"], key=standing)
+
+        raw, targets = self._compile(product, workspace, order)
+        content = {"screens": raw["screens"], "actions": raw["actions"], "targets": targets}
+        text = json.dumps(content, sort_keys=True, ensure_ascii=False)
+        digest = hashlib.sha256(text.encode()).hexdigest()
+        with self.lock, self.db.tx(workspace) as db:
+            mine = (product, workspace)
+            same = db.execute("SELECT version, retired FROM releases WHERE product=%s AND workspace=%s AND hash=%s "
+                              "ORDER BY version DESC LIMIT 1", (*mine, digest)).fetchone()
+            if same and not same["retired"]:
+                return {**content, "version": same["version"]}
+            if same:                                   # taken back: serve the last good one instead
+                good = db.execute("SELECT version, content FROM releases WHERE product=%s AND workspace=%s AND retired=0 "
+                                  "ORDER BY version DESC LIMIT 1", mine).fetchone()
+                empty = {"screens": [], "actions": [], "targets": {"screens": {}, "actions": {}}, "version": 0}
+                return {**json.loads(good["content"]), "version": good["version"]} if good else empty
+            version = db.execute("SELECT coalesce(max(version), 0) + 1 FROM releases WHERE product=%s AND workspace=%s",
+                                 mine).fetchone()[0]
+            db.execute("INSERT INTO releases (product, workspace, version, hash, content, at) VALUES (%s,%s,%s,%s,%s,%s)",
+                       (*mine, version, digest, text, self.clock()))
+            db.execute("DELETE FROM releases WHERE product=%s AND workspace=%s AND version <= %s", (*mine, version - KEEP_RELEASES))
+        return {**content, "version": version}
+
+    def retire_release(self, product: str, workspace: str) -> bool:
+        """Take back the newest version, for a site that changed or something learned wrongly."""
+        with self.lock, self.db.tx(workspace) as db:
+            return db.execute("UPDATE releases SET retired=1 WHERE id = (SELECT id FROM releases WHERE product=%s AND "
+                              "workspace=%s AND retired=0 ORDER BY version DESC LIMIT 1)", (product, workspace)).rowcount > 0
+
+    def record_outcomes(self, workspace: str, outcomes: list[tuple[int, str, bool]]) -> None:
+        """Which ways of finding an element worked in this customer's browser."""
+        with self.lock, self.db.tx(workspace) as db:
+            for element, locator, ok in outcomes:
+                db.execute("INSERT INTO locator_outcomes SELECT %s,%s,%s,%s,%s WHERE EXISTS (SELECT 1 FROM elements WHERE id=%s) "
+                           "ON CONFLICT (workspace, element_id, locator) DO UPDATE SET "
+                           "worked=locator_outcomes.worked+excluded.worked, failed=locator_outcomes.failed+excluded.failed",
+                           (workspace, element, locator, int(ok), int(not ok), element))
 
     # -- sharing -------------------------------------------------------------------------------
     def promote(self, product: str, k: int = PROMOTE_K) -> dict:
@@ -379,11 +444,11 @@ class ModelStore:
         row = self._product(product)
         if row is None or row["status"] != "active" or row["visibility"] == "private":
             return {"screens": 0, "elements": 0}
-        with self.lock, self.db:
-            sharers = {r[0] for r in self.db.execute("SELECT id FROM workspaces WHERE share=1")}
+        with self.lock, self.db.tx() as db:           # the one job that reads across customers
+            sharers = [r[0] for r in db.execute("SELECT id FROM workspaces WHERE share=1 ORDER BY id")]
             by_screen: dict[str, list[dict]] = {}
             for ws in sharers:
-                for s in self._screens(product, ws):
+                for s in self._screens(db, product, ws):
                     by_screen.setdefault(s["key"], []).append(s)
             made_screens = made_elements = 0
             now = self.clock()
@@ -391,9 +456,9 @@ class ModelStore:
                 if len(group) < k:
                     continue
                 best = max(group, key=lambda s: s["seen"])
-                sid = self.db.execute(
+                sid = db.execute(
                     "INSERT INTO screens (product, workspace, key, title, group_path, route, kind, signature, columns, filters,"
-                    " source, rank, seen, tenants, first_seen, last_seen) VALUES (?,'',?,?,?,?,?,?,?,?,'extension',1,?,?,?,?) "
+                    " source, rank, seen, tenants, first_seen, last_seen) VALUES (%s,'',%s,%s,%s,%s,%s,%s,%s,%s,'extension',1,%s,%s,%s,%s) "
                     "ON CONFLICT(product, workspace, key) DO UPDATE SET title=excluded.title, group_path=excluded.group_path,"
                     " route=excluded.route, kind=excluded.kind, signature=excluded.signature, columns=excluded.columns,"
                     " filters=excluded.filters, seen=excluded.seen, tenants=excluded.tenants, last_seen=excluded.last_seen, stale=0 "
@@ -417,9 +482,9 @@ class ModelStore:
                     agreed = [loc for loc in top["locators"]
                               if sum(loc in e["locators"] for e in es) >= k]
                     risk = max((e["risk"] for e in es), key=("safe", "confirm", "blocked").index)
-                    self.db.execute(
+                    db.execute(
                         "INSERT INTO elements (screen_id, key, kind, role, label, type, required, risk, options, locators, source,"
-                        " rank, seen, last_seen) VALUES (?,?,?,?,?,?,0,?,?,?,'extension',1,?,?) "
+                        " rank, seen, last_seen) VALUES (%s,%s,%s,%s,%s,%s,0,%s,%s,%s,'extension',1,%s,%s) "
                         "ON CONFLICT(screen_id, key) DO UPDATE SET role=excluded.role, label=excluded.label, type=excluded.type,"
                         " risk=excluded.risk, options=excluded.options, locators=excluded.locators, seen=excluded.seen,"
                         " last_seen=excluded.last_seen, stale=0",
@@ -435,22 +500,25 @@ class ModelStore:
         share stays: it is theirs too. A private product with nothing left is removed."""
         if not workspace:
             raise ValueError("the shared layer is not a workspace")
-        sel, arg = ("AND product=?", (product,)) if product else ("", ())
-        with self.lock, self.db:
-            screens = self.db.execute(f"DELETE FROM screens WHERE workspace=? {sel}", (workspace, *arg)).rowcount
-            obs = self.db.execute(f"DELETE FROM observations WHERE workspace=? {sel}", (workspace, *arg)).rowcount
-            words = self.db.execute(f"DELETE FROM vocabulary WHERE workspace=? {sel}", (workspace, *arg)).rowcount
+        sel, arg = ("AND product=%s", (product,)) if product else ("", ())
+        with self.lock, self.db.tx(workspace) as db:
+            screens = db.execute(f"DELETE FROM screens WHERE workspace=%s {sel}", (workspace, *arg)).rowcount
+            db.execute(f"DELETE FROM releases WHERE workspace=%s {sel}", (workspace, *arg))
+            if not product:
+                db.execute("DELETE FROM locator_outcomes WHERE workspace=%s", (workspace,))
+            obs = db.execute(f"DELETE FROM observations WHERE workspace=%s {sel}", (workspace, *arg)).rowcount
+            words = db.execute(f"DELETE FROM vocabulary WHERE workspace=%s {sel}", (workspace, *arg)).rowcount
             if product:
-                self.db.execute("DELETE FROM products WHERE id=? AND visibility='private' AND owner_workspace=?", (product, workspace))
+                db.execute("DELETE FROM products WHERE id=%s AND visibility='private' AND owner_workspace=%s", (product, workspace))
             else:
-                self.db.execute("DELETE FROM products WHERE visibility='private' AND owner_workspace=?", (workspace,))
-                self.db.execute("DELETE FROM ext_tokens WHERE workspace=?", (workspace,))
-                self.db.execute("DELETE FROM workspaces WHERE id=?", (workspace,))
+                db.execute("DELETE FROM products WHERE visibility='private' AND owner_workspace=%s", (workspace,))
+                db.execute("DELETE FROM ext_tokens WHERE workspace=%s", (workspace,))
+                db.execute("DELETE FROM workspaces WHERE id=%s", (workspace,))
         return {"screens": screens, "observations": obs, "vocabulary": words}
 
     def prune(self, days: int = KEEP_OBSERVATIONS_DAYS) -> int:
-        with self.lock, self.db:
-            return self.db.execute("DELETE FROM observations WHERE at < ?", (self.clock() - days * 86400,)).rowcount
+        with self.lock, self.db.tx() as db:
+            return db.execute("DELETE FROM observations WHERE at < %s", (self.clock() - days * 86400,)).rowcount
 
     def close(self) -> None:
-        self.db.close()
+        pass                        # connections belong to the pool in db.py

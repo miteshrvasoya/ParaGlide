@@ -37,7 +37,15 @@ export async function api<T = unknown>(method: string, path: string, body?: unkn
 export interface Check { id: string; state: "ok" | "todo" | "wrong"; title: string; detail: string }
 export interface Change { at: number; action: string; key: string; note: string }
 
+export type Kind = "business" | "personal";
+/** Each kind of account has its own dashboard. */
+export const home = (kind: Kind) => (kind === "personal" ? "/me/" : "/");
+
+export interface Described { at: number; origin: string; screens: number; queries: number; actions: number; tasks: number; searches: number; names: number }
+
 export interface AppInfo {
+  kind: Kind;
+  integration: { last_connected: number | null; described: Described | null };
   key: string;
   name: string;
   origins: string[];
@@ -77,7 +85,7 @@ export interface Summary {
 }
 
 export interface PublicConfig { signup: boolean; free_limit: number; may_skip_tokens: boolean }
-export interface MadeAccount { key: string; name: string; secret: string; signed: boolean; free_limit: number }
+export interface MadeAccount { key: string; name: string; secret: string; signed: boolean; free_limit: number; kind: Kind }
 
 /** "app.acme.com" → "https://app.acme.com"; a pasted address with a path keeps just the site. */
 export function toOrigin(text: string): string {
