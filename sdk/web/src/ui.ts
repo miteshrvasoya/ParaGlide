@@ -36,6 +36,13 @@ const CSS = (accent: string) => `
 .msg { margin: 6px 0; line-height: 1.35; } .msg.you { color: #374151; } .msg.you::before { content: "You: "; color: #9ca3af; }
 .msg.bot { color: #111827; } .msg.bot::before { content: "→ "; color: ${accent}; font-weight: 700; } .msg.bad { color: #b91c1c; }
 .msg .meta { color: #9ca3af; font-size: 11px; margin-left: 4px; }
+.tools { display: flex; gap: 6px; align-items: center; }
+.tool { font-size: 12px; border: 1px solid #d1d5db; border-radius: 6px; background: #fff; color: #374151; padding: 2px 8px; cursor: pointer; }
+.tool:hover { border-color: ${accent}; color: ${accent}; }
+.after { margin: -2px 0 6px 16px; display: flex; gap: 10px; }
+.after button { border: none; background: none; padding: 0; font-size: 11px; color: #6b7280; text-decoration: underline; cursor: pointer; }
+.after button:disabled { text-decoration: none; cursor: default; }
+.box.results .list { max-height: 190px; overflow-y: auto; }
 .examples { padding: 4px 14px 8px; display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { font-size: 12px; border: 1px solid #e5e7eb; background: #f9fafb; border-radius: 999px; padding: 4px 10px; cursor: pointer; color: #374151; }
 .chip:hover { border-color: ${accent}; color: ${accent}; }
@@ -68,6 +75,10 @@ export interface WidgetHandlers {
   mode: (m: ListenMode) => void;
   wake: (words: string) => void;
   pick: (item: SearchResult) => void;
+  help: () => void;
+  /** True once, the first time this person sees the panel. */
+  firstTime: () => boolean;
+  history: () => string[];
 }
 
 const STATUS: Record<State, string> = {
@@ -94,11 +105,13 @@ export class Widget {
         <div class="toasts"></div>
         <div class="panel" role="dialog" aria-label="Voice commands">
           <div class="head"><b></b>
+            <span class="tools"><button class="tool past" title="Earlier commands">History</button>
+            <button class="tool help" title="What can I say?" aria-label="What can I say?">?</button>
             <select class="mode" aria-label="Listening mode" ${opts.voice ? "" : "hidden"}>
               <option value="push">Push to talk</option>
               <option value="after-task">Hands-free</option>
               ${opts.always ? '<option value="always">Always listening</option>' : ""}
-            </select></div>
+            </select></span></div>
           <div class="status"><span class="dot"></span><span class="text">Connecting...</span></div>
           <label class="wake" hidden>Wake words <input type="text" maxlength="200" placeholder="Hey Acme"></label>
           <div class="log" aria-live="polite"></div>
@@ -130,14 +143,23 @@ export class Widget {
       c.onclick = () => this.on.submit(e);
       ex.appendChild(c);
     }
+    this.$(".help").onclick = () => this.on.help();
+    this.$(".past").onclick = () => this.showPast();
     const input = this.$(".row input") as HTMLInputElement;
+    let back = -1;                                 // how far up in the earlier commands
     const send = () => {
       const t = input.value.trim();
       if (t) { input.value = ""; this.on.submit(t); }
     };
     input.addEventListener("keydown", (e) => {
       e.stopPropagation();                       // the app's own shortcuts stay out of it
-      if (e.key === "Enter") send();
+      if (e.key === "Enter") { back = -1; send(); }
+      if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+        const past = this.on.history();
+        back = Math.max(-1, Math.min(past.length - 1, back + (e.key === "ArrowUp" ? 1 : -1)));
+        input.value = back < 0 ? "" : past[back];
+        e.preventDefault();
+      }
       if (e.key === "Escape") { e.preventDefault(); this.close(); }   // not the page's popup
     });
     this.$(".send").onclick = send;
@@ -180,9 +202,25 @@ export class Widget {
     typing?.focus();
   }
 
-  open(): void { this.$(".panel").classList.add("open"); }
+  open(): void {
+    this.$(".panel").classList.add("open");
+    if (!this.greeted) { this.greeted = true; if (this.on.firstTime()) this.tour(); }
+  }
+  private greeted = false;
+
+  private tour(): void {
+    if (this.confirming) return;
+    const box = document.createElement("div");
+    box.className = "box results tour";
+    box.innerHTML = `<div class="q">New here?</div><div>Press the microphone or type what you need, such as
+      "open" and a screen's name. Anything that changes data asks you first.</div>
+      <button class="btn show">What can I say?</button><button class="btn ghost shut">Got it</button>`;
+    (box.querySelector(".show") as HTMLElement).onclick = () => this.on.help();
+    (box.querySelector(".shut") as HTMLElement).onclick = () => this.slot(null);
+    this.slot(box);
+  }
   close(): void { this.$(".panel").classList.remove("open"); }
-  toggle(): void { this.$(".panel").classList.toggle("open"); }
+  toggle(): void { this.isOpen ? this.close() : this.open(); }
   get isOpen(): boolean { return this.$(".panel").classList.contains("open"); }
   /** Open, and the person is typing in it. */
   get inUse(): boolean { return this.isOpen && this.root.activeElement === this.$(".row input"); }
@@ -226,7 +264,57 @@ export class Widget {
   }
 
   addUser(text: string): void { this.addMsg("you", text); }
-  addReply(text: string, ok = true, meta?: string): void { this.addMsg(ok ? "bot" : "bot bad", text, meta); }
+  addReply(text: string, ok = true, meta?: string, then?: { undo?: () => void; wrong?: () => void }): void {
+    this.addMsg(ok ? "bot" : "bot bad", text, meta);
+    if (!then?.undo && !then?.wrong) return;
+    const row = document.createElement("div");
+    row.className = "after";
+    const button = (cls: string, label: string, click: (b: HTMLButtonElement) => void) => {
+      const b = document.createElement("button");
+      b.className = cls;
+      b.textContent = label;
+      b.onclick = () => click(b);
+      row.appendChild(b);
+    };
+    const { undo, wrong } = then;
+    if (undo) button("undo", "Undo", (b) => { b.remove(); undo(); });
+    if (wrong) button("wrong", "That was wrong", (b) => { b.disabled = true; b.textContent = "Noted, thank you"; wrong(); });
+    const log = this.$(".log");
+    log.appendChild(row);
+    log.scrollTop = log.scrollHeight;
+  }
+  /** Only the last command can be undone. */
+  dropUndo(): void { this.root.querySelectorAll(".after .undo").forEach((b) => b.remove()); }
+
+  private showList(title: string, empty: string, items: { label: string; click: () => void }[]): void {
+    if (this.confirming) return;                   // a question is waiting for an answer
+    this.open();
+    const box = document.createElement("div");
+    box.className = "box results";
+    box.innerHTML = `<div class="q"></div><div class="list"></div><button class="btn ghost shut">Close</button>`;
+    (box.querySelector(".q") as HTMLElement).textContent = items.length ? title : empty;
+    const list = box.querySelector(".list") as HTMLElement;
+    for (const it of items) {
+      const b = document.createElement("button");
+      b.className = "item";
+      b.textContent = it.label;
+      b.onclick = () => { this.slot(null); it.click(); };
+      list.appendChild(b);
+    }
+    (box.querySelector(".shut") as HTMLElement).onclick = () => this.slot(null);
+    this.slot(box);
+  }
+
+  /** `run`: complete as it is. Otherwise it goes into the box, to be finished. */
+  showHelp(items: { label: string; text: string; run: boolean }[]): void {
+    this.showList("You can say, or type:", "Ask for any screen by its name.", items.map((it) => (
+      { label: it.label, click: () => (it.run ? this.on.submit(it.text) : this.suggest(it.text, false)) })));
+  }
+
+  private showPast(): void {
+    this.showList("Asked in this tab:", "Nothing asked in this tab yet.",
+      this.on.history().map((t) => ({ label: t, click: () => this.on.submit(t) })));
+  }
 
   private slot(el: HTMLElement | null): void {
     const s = this.$(".slot");
@@ -279,11 +367,11 @@ export class Widget {
   }
 
   /** Put text in the box, for the person to correct. */
-  suggest(text: string): void {
+  suggest(text: string, all = true): void {
     this.focusInput();
     const box = this.$(".row input") as HTMLInputElement;
     box.value = text;
-    box.select();
+    if (all) box.select();
   }
   clearSlot(): void { this.slot(null); }
 

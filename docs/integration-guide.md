@@ -131,6 +131,20 @@ If the handler throws, the error message goes back to the model, which can recov
 example, it can search for the right product name and ask again. Use `risk: "confirm"` for
 anything that creates, changes, sends or deletes data.
 
+**Undo.** Give an action an `undo` and the reply gets an Undo button:
+
+```js
+pg.action("flagInvoice", {
+  title: "Flag an invoice", params: { number: "string" }, risk: "confirm",
+  handler: (p) => api.post(`/invoices/${p.number}/flag`),
+  undo: (p) => api.delete(`/invoices/${p.number}/flag`),
+});
+```
+
+The person is asked before it is undone. Without `undo`, a command that ran the action offers no Undo.
+Going to another screen and filling in fields can be undone without any code from you; pressing
+buttons and background tasks cannot.
+
 **Payments and trades are blocked.** AirHail never runs anything that pays, transfers money,
 buys, sells or places an order. An action or task whose id or title says so ("payInvoice",
 "Buy shares", "Place order") is blocked automatically, and you can block any other with

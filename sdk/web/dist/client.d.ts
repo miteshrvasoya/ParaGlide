@@ -5,6 +5,7 @@ export declare const VERSION = "0.2.0";
 type Msg = Record<string, any>;
 export declare class AirHailClient {
     private opts;
+    private undoer;
     readonly version = "0.2.0";
     private screens;
     private searches;
@@ -94,6 +95,14 @@ export declare class AirHailClient {
     /** Run a typed (or otherwise obtained) command. */
     run(text: string): Promise<Outcome>;
     private command;
+    private begin;
+    /** What was asked in this tab, newest first. */
+    history(): string[];
+    /** What can be said here, in the panel. */
+    showHelp(): void;
+    /** Tell the dashboard that this reply wasn't what was meant. */
+    private wrong;
+    private undoLast;
     /** Open the panel, ready to type. */
     open(): void;
     /** Stop whatever is happening: listening, working, a question on screen. */

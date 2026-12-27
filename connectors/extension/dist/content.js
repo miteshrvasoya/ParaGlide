@@ -1,498 +1,7 @@
 "use strict";
 (() => {
-  // sdk/web/src/config.ts
-  var TIMEOUT = 2e4;
-  var SECRET = /pass(word|code|phrase)|(^|[_-])(pin|otp)$|[a-z](Pin|Otp)$|cvv|cvc|card[_-]?number|secret|api[_-]?key|token/;
-  var MAX_ITEMS = 50;
-  async function fetchConfig(url) {
-    const at = new URL(url, location.href);
-    if (at.origin !== location.origin) throw new Error(`the config must come from this site, not ${at.origin}`);
-    const r = await fetch(at.href, { credentials: "same-origin" });
-    if (!r.ok) throw new Error(`${at.pathname}: HTTP ${r.status}`);
-    return await r.json();
-  }
-  function dig(data, path) {
-    if (!path) return data;
-    return path.split(".").reduce((d, k) => d !== null && typeof d === "object" && Object.prototype.hasOwnProperty.call(d, k) ? d[k] : void 0, data);
-  }
-  function template(text2, data) {
-    return text2.replace(/\{([\w.\-]+)\}/g, (_, path) => {
-      const v = dig(data, path);
-      return v === void 0 || v === null ? "" : typeof v === "number" ? v.toLocaleString() : typeof v === "object" ? "" : String(v);
-    });
-  }
-  function headerValue(text2) {
-    let missing = false;
-    const out = text2.replace(/\{(meta|cookie|localStorage|sessionStorage):([^}]+)\}/g, (_, from, name) => {
-      let v;
-      if (from === "meta") v = document.querySelector(`meta[name="${CSS.escape(name)}"]`)?.getAttribute("content");
-      else if (from === "cookie") {
-        const c = document.cookie.split("; ").find((x) => x.startsWith(name + "="));
-        v = c && decodeURIComponent(c.slice(name.length + 1));
-      } else v = (from === "localStorage" ? localStorage : sessionStorage).getItem(name);
-      if (!v) missing = true;
-      return v || "";
-    });
-    return missing ? void 0 : out;
-  }
-  var spec = (p) => typeof p === "string" ? { type: p } : p;
-  function paramsFor(params, path = "") {
-    return Object.fromEntries(Object.entries(params || {}).map(([name, p]) => {
-      const { as, in: _, send: __, values, ...s } = spec(p);
-      const required = s.required || holes(path).includes(name) || !!as && holes(path).includes(as);
-      return [name, {
-        ...s,
-        ...values && !s.enum ? { type: "enum", enum: Object.keys(values) } : {},
-        ...required ? { required: true } : {}
-      }];
-    }));
-  }
-  function holes(path) {
-    return Array.from(path.matchAll(/\{([\w.\-]+)\}/g), (m) => m[1]);
-  }
-  function place(path, params, specs = {}) {
-    const rest = [];
-    const inPath = {};
-    for (const [name, given] of Object.entries(params)) {
-      if (given === void 0 || given === null || given === "") continue;
-      const s = specs[name] === void 0 ? void 0 : spec(specs[name]);
-      if (!s) throw new Error(`unknown value "${name}"`);
-      const key2 = s.as || name;
-      const code = Object.keys(s.values || {}).find((k) => k.toLowerCase() === String(given).toLowerCase());
-      const value = code !== void 0 ? s.values[code] : s.send === "number" ? Number(given) : given;
-      if (s.send === "number" && !Number.isFinite(value)) throw new Error(`"${given}" isn't a number (${name})`);
-      if (holes(path).includes(key2) || holes(path).includes(name)) inPath[holes(path).includes(key2) ? key2 : name] = String(value);
-      else rest.push([key2, value, s.in]);
-    }
-    const filled = path.replace(/\{([\w.\-]+)\}/g, (_, name) => {
-      const v = inPath[name];
-      if (v === void 0) throw new Error(`"${name}" is needed`);
-      if (/^\.{0,2}$/.test(v)) throw new Error(`"${v}" can't be a ${name}`);
-      return encodeURIComponent(v);
-    });
-    return { path: filled, rest };
-  }
-  function setDeep(body, key2, value) {
-    const parts = key2.split(".");
-    if (parts.some((p) => p === "__proto__" || p === "constructor" || p === "prototype")) return;
-    const last = parts.pop();
-    let at = body;
-    for (const p of parts) at = at[p] ??= {};
-    at[last] = value;
-  }
-  function withoutSecrets(data, depth = 0) {
-    if (depth > 6 || data === null || typeof data !== "object") return data;
-    if (Array.isArray(data)) return data.map((d) => withoutSecrets(d, depth + 1));
-    return Object.fromEntries(Object.entries(data).filter(([k]) => !SECRET.test(k) && !SECRET.test(k.toLowerCase())).map(([k, v]) => [k, withoutSecrets(v, depth + 1)]));
-  }
-  async function problem(r) {
-    const known = {
-      401: "you're not signed in",
-      403: "you're not allowed to do that",
-      404: "it wasn't found",
-      429: "too many requests; try again in a moment"
-    };
-    let detail = "";
-    try {
-      const d = await r.json();
-      const m = [d.message, d.detail, d.error?.message, d.error, d.title].find((x) => typeof x === "string");
-      detail = String(m || "").slice(0, 200);
-    } catch {
-    }
-    return known[r.status] || detail || `the app answered with error ${r.status}`;
-  }
-  var isRead = (r) => (r.method || "GET") === "GET" || r.readOnly === true;
-  function applyConfig(cfg, pg, has, opts) {
-    const api = cfg.api || {};
-    const base = new URL((api.base || "/").replace(/\/?$/, "/"), location.href);
-    async function call(req, params, specs) {
-      const method = req.method || "GET";
-      const { path, rest } = place(req.path, params, specs);
-      const url = new URL(path.replace(/^\/+/, ""), base);
-      if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname)) throw new Error("that address is outside the app's API");
-      const body = {};
-      let hasBody = method !== "GET" && method !== "DELETE";
-      for (const [key2, value, where] of rest) {
-        if (where === "query" || where !== "body" && !hasBody) url.searchParams.set(key2, String(value));
-        else {
-          setDeep(body, key2, value);
-          hasBody = true;
-        }
-      }
-      const headers = { Accept: "application/json", ...hasBody ? { "Content-Type": "application/json" } : {} };
-      for (const [k, v] of Object.entries(api.headers || {})) {
-        const h = headerValue(v);
-        if (h !== void 0) headers[k] = h;
-      }
-      Object.assign(headers, await opts.headers?.());
-      const stop = new AbortController();
-      const timer = setTimeout(() => stop.abort(), TIMEOUT);
-      try {
-        const r = await fetch(url.href, {
-          method,
-          headers,
-          signal: stop.signal,
-          credentials: api.credentials || "same-origin",
-          ...hasBody ? { body: JSON.stringify(body) } : {}
-        });
-        if (!r.ok) throw new Error(await problem(r));
-        const text2 = await r.text();
-        if (!text2) return {};
-        try {
-          return withoutSecrets(JSON.parse(text2));
-        } catch {
-          throw new Error("the app didn't answer with data");
-        }
-      } catch (e) {
-        if (e?.name === "AbortError") throw new Error("the app took too long to answer");
-        throw e instanceof TypeError ? new Error("the app couldn't be reached") : e;
-      } finally {
-        clearTimeout(timer);
-      }
-    }
-    function result(data, x) {
-      const part = dig(data, x.pick);
-      const list = Array.isArray(part);
-      const shown = list ? { count: part.length, items: part } : part;
-      const small = list && part.length > MAX_ITEMS ? { count: part.length, first: part.slice(0, MAX_ITEMS) } : part;
-      if (!x.say) return small ?? {};
-      const say = template(x.say, list || part === null || typeof part !== "object" ? { value: part, ...list ? shown : {} } : part);
-      return { say, data: small };
-    }
-    const each = (all, kind, fn) => {
-      for (const [id2, x] of Object.entries(all || {})) {
-        if (has(kind, id2)) continue;
-        try {
-          fn(id2, x);
-        } catch (e) {
-          console.error(`AirHail: ${kind} "${id2}" in the config was left out:`, e);
-        }
-      }
-    };
-    const needs = (x, what) => {
-      if (!x) throw new Error(`it has no ${what}`);
-    };
-    each(cfg.screens, "screens", (id2, s) => {
-      needs(s.path, "path");
-      const shape = s.path.split("?")[0];
-      const pattern = new RegExp("^" + shape.split(/\{[\w.\-]+\}/).map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[^/?#]+") + "/?$");
-      pg.screen(id2, {
-        title: s.title || id2,
-        group: s.group,
-        description: s.description,
-        keywords: s.keywords,
-        params: paramsFor(s.params, s.path),
-        isActive: () => pattern.test(shape.startsWith("#") ? location.hash.split("?")[0] : location.pathname),
-        path: holes(shape).length ? void 0 : s.path,
-        open: (given) => {
-          const { path, rest } = place(s.path, given, s.params);
-          const query = new URLSearchParams(rest.map(([k, v]) => [k, String(v)])).toString();
-          const to = path + (query ? (path.includes("?") ? "&" : "?") + query : "");
-          const url = new URL(to, location.href);
-          if (url.origin !== location.origin) throw new Error("that screen is on another site");
-          if (opts.navigate) return opts.navigate(to);
-          if (to.startsWith("#")) location.hash = to;
-          else if (cfg.routing === "history") {
-            history.pushState({}, "", to);
-            window.dispatchEvent(new PopStateEvent("popstate", { state: {} }));
-          } else location.assign(url.href);
-        }
-      });
-    });
-    each(cfg.search, "search", (type2, s) => {
-      needs(s.request?.path, "request.path");
-      needs(s.title, "title");
-      if (!isRead(s.request)) throw new Error("a search may only read; set readOnly if this POST does");
-      const param = s.param || holes(s.request.path)[0] || "q";
-      pg.search(type2, {
-        description: s.description,
-        keywords: s.keywords,
-        handler: async (text2) => {
-          const items = dig(await call(s.request, { [param]: text2 }, { [param]: "string" }), s.items);
-          if (!Array.isArray(items)) throw new Error(`the search didn't return a list; check "items" in the config`);
-          return items.slice(0, 20).map((it) => ({
-            title: template(s.title, it),
-            subtitle: s.subtitle && template(s.subtitle, it),
-            screen: s.screen,
-            params: Object.fromEntries(Object.entries(s.params || {}).map(([k, v]) => {
-              const whole = /^\{([\w.\-]+)\}$/.exec(v);
-              return [k, whole ? dig(it, whole[1]) : template(v, it)];
-            }))
-          }));
-        }
-      });
-    });
-    each(cfg.queries, "queries", (id2, q) => {
-      needs(q.request?.path, "request.path");
-      if (!isRead(q.request)) throw new Error("a question may only read; set readOnly if this POST does");
-      pg.query(id2, {
-        title: q.title || id2,
-        description: q.description,
-        keywords: q.keywords,
-        params: paramsFor(q.params, q.request.path),
-        handler: async (p) => result(await call(q.request, p, q.params), q)
-      });
-    });
-    each(cfg.actions, "actions", (id2, a) => {
-      needs(a.request?.path, "request.path");
-      pg.action(id2, {
-        title: a.title || id2,
-        description: a.description,
-        keywords: a.keywords,
-        params: paramsFor(a.params, a.request.path),
-        risk: a.risk === "blocked" ? "blocked" : isRead(a.request) ? a.risk || "safe" : "confirm",
-        // whatever the file says
-        handler: async (p) => result(await call(a.request, p, a.params), a)
-      });
-    });
-    each(cfg.tasks, "tasks", (id2, t) => {
-      needs(t.request?.path, "request.path");
-      pg.task(id2, {
-        title: t.title || id2,
-        description: t.description,
-        keywords: t.keywords,
-        params: paramsFor(t.params, t.request.path),
-        risk: t.risk === "blocked" ? "blocked" : isRead(t.request) ? t.risk || "safe" : "confirm",
-        handler: async (p, ctx) => {
-          ctx.progress("Working...");
-          const data = await call(t.request, p, t.params);
-          const url = t.url && new URL(template(t.url, data), location.href);
-          return {
-            say: t.say ? template(t.say, dig(data, t.pick)) : void 0,
-            ...url && /^https?:$/.test(url.protocol) ? { url: url.href } : {}
-          };
-        }
-      });
-    });
-  }
-
-  // sdk/web/src/audio.ts
-  var WORKLET = `
-class PgCapture extends AudioWorkletProcessor {
-  process(inputs) {
-    const ch = inputs[0] && inputs[0][0];
-    if (ch) this.port.postMessage(ch.slice(0));
-    return true;
-  }
-}
-registerProcessor("pg-capture", PgCapture);
-`;
-  var MicStopped = class extends Error {
-    constructor() {
-      super(...arguments);
-      this.name = "MicStopped";
-    }
-  };
-  var Mic = class {
-    /** `worklet`: address of the capture script, where pages may not run one made on the spot. */
-    constructor(onChunk, worklet) {
-      this.onChunk = onChunk;
-      this.worklet = worklet;
-      this.buffer = [];
-      this.stops = 0;
-      this.pos = 0;
-      // resampling position
-      this.muted = false;
-      // e.g. while our own reply is being spoken
-      this.level = 0;
-    }
-    get running() {
-      return !!this.stream;
-    }
-    async start() {
-      const stops = this.stops;
-      while (this.opening) await this.opening.catch(() => {
-      });
-      if (stops !== this.stops) throw new MicStopped();
-      if (this.stream) return;
-      this.opening = this.open(stops).finally(() => {
-        this.opening = void 0;
-      });
-      return this.opening;
-    }
-    /** `stops`: how often stop() was called before. Once more, and this recording isn't wanted. */
-    async open(stops) {
-      const load = async (ctx2) => {
-        const url = this.worklet || URL.createObjectURL(new Blob([WORKLET], { type: "application/javascript" }));
-        try {
-          await ctx2.audioWorklet.addModule(url);
-        } finally {
-          if (!this.worklet) URL.revokeObjectURL(url);
-        }
-        return ctx2;
-      };
-      let ctx = new AudioContext({ sampleRate: 16e3 });
-      let stream, src;
-      try {
-        await load(ctx);
-        stream = await navigator.mediaDevices.getUserMedia({ audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-          channelCount: 1
-        } });
-        try {
-          src = ctx.createMediaStreamSource(stream);
-        } catch {
-          ctx.close().catch(() => {
-          });
-          ctx = await load(new AudioContext());
-          src = ctx.createMediaStreamSource(stream);
-        }
-        if (ctx.state === "suspended") {
-          await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 1e3))]);
-          if (ctx.state !== "running") {
-            const c = ctx, go2 = () => {
-              if (c.state !== "closed") c.resume().catch(() => {
-              });
-            };
-            for (const e of ["pointerdown", "keydown"]) window.addEventListener(e, go2, { once: true });
-          }
-        }
-        if (stops !== this.stops) throw new MicStopped();
-      } catch (e) {
-        stream?.getTracks().forEach((t) => t.stop());
-        ctx.close().catch(() => {
-        });
-        throw e;
-      }
-      this.ctx = ctx;
-      this.stream = stream;
-      this.node = new AudioWorkletNode(this.ctx, "pg-capture");
-      const ratio = this.ctx.sampleRate / 16e3;
-      this.node.port.onmessage = (e) => {
-        const input = e.data;
-        let peak = 0;
-        while (this.pos + ratio <= input.length) {
-          const a = Math.floor(this.pos), b = Math.floor(this.pos + ratio);
-          let sum = 0;
-          for (let i = a; i < b; i++) sum += input[i];
-          const v = sum / Math.max(1, b - a);
-          peak = Math.max(peak, Math.abs(v));
-          this.buffer.push(v);
-          this.pos += ratio;
-        }
-        this.pos -= input.length;
-        this.level = Math.min(1, peak * 4);
-        if (this.buffer.length >= 1600) {
-          const pcm = new Int16Array(this.buffer.length);
-          for (let i = 0; i < pcm.length; i++) {
-            const s = this.muted ? 0 : Math.max(-1, Math.min(1, this.buffer[i]));
-            pcm[i] = s < 0 ? s * 32768 : s * 32767;
-          }
-          this.buffer = [];
-          this.onChunk(pcm.buffer);
-        }
-      };
-      src.connect(this.node);
-    }
-    stop() {
-      this.stops++;
-      this.node?.disconnect();
-      this.stream?.getTracks().forEach((t) => t.stop());
-      this.ctx?.close().catch(() => {
-      });
-      this.stream = void 0;
-      this.ctx = void 0;
-      this.node = void 0;
-      this.buffer = [];
-      this.pos = 0;
-      this.level = 0;
-    }
-  };
-  var Voice = class {
-    constructor(lang) {
-      this.lang = lang;
-    }
-    get available() {
-      return typeof speechSynthesis !== "undefined";
-    }
-    get speaking() {
-      return this.available && (speechSynthesis.speaking || speechSynthesis.pending);
-    }
-    say(text2) {
-      if (!this.available || !text2) return Promise.resolve();
-      return new Promise((resolve) => {
-        const u = new SpeechSynthesisUtterance(text2.slice(0, 300));
-        if (this.lang) u.lang = this.lang;
-        u.rate = 1.05;
-        u.onend = u.onerror = () => resolve();
-        speechSynthesis.cancel();
-        speechSynthesis.speak(u);
-        setTimeout(resolve, 15e3);
-      });
-    }
-    stop() {
-      if (this.available) speechSynthesis.cancel();
-    }
-  };
-  function browserRecognizer(lang, onPartial) {
-    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) return Promise.reject(new Error("this browser has no speech recognition"));
-    return new Promise((resolve, reject) => {
-      const rec = new SR();
-      rec.lang = lang || navigator.language || "en-US";
-      rec.interimResults = true;
-      rec.maxAlternatives = 1;
-      let final = "";
-      rec.onresult = (e) => {
-        let interim = "";
-        for (let i = e.resultIndex; i < e.results.length; i++) {
-          if (e.results[i].isFinal) final += e.results[i][0].transcript;
-          else interim += e.results[i][0].transcript;
-        }
-        onPartial((final + interim).trim());
-      };
-      rec.onerror = (e) => e.error === "no-speech" ? resolve("") : reject(new Error(e.error));
-      rec.onend = () => resolve(final.trim());
-      rec.start();
-    });
-  }
-
-  // sdk/web/src/discover.ts
-  var DEFAULT_SELECTOR = "nav a[href], aside a[href], [role=navigation] a[href], [data-pg-nav] a[href]";
-  function text(el) {
-    return (el?.textContent || "").replace(/\s+/g, " ").trim();
-  }
-  function slug(s) {
-    const words2 = s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(" ").filter(Boolean);
-    const id2 = words2.map((w, i) => i ? w[0].toUpperCase() + w.slice(1) : w).join("");
-    return /^[a-z]/.test(id2) ? id2 : "screen" + id2;
-  }
-  function groupOf(link, root) {
-    let el = link.parentElement;
-    while (el && el !== root && el !== document.body) {
-      const label = el.getAttribute("data-pg-group") || el.getAttribute("aria-label");
-      if (label) return label.trim();
-      const head = Array.from(el.children).find((c) => c !== link && !c.contains(link) && /^(SPAN|STRONG|B|H\d|SUMMARY|BUTTON|P|DIV)$/.test(c.tagName) && text(c).length > 0 && text(c).length < 40);
-      if (head && el.querySelector("a") !== null && el.tagName !== "NAV") return text(head);
-      el = el.parentElement;
-    }
-    return "";
-  }
-  function discoverScreens(selector) {
-    const out = [];
-    const seen = /* @__PURE__ */ new Set();
-    document.querySelectorAll(selector || DEFAULT_SELECTOR).forEach((a) => {
-      if (a.closest("[data-pg-ignore],[data-airhail-widget]")) return;
-      const href = a.getAttribute("href") || "";
-      if (!href || href === "#" || href.startsWith("javascript:") || href.startsWith("mailto:")) return;
-      if (a.origin && a.origin !== location.origin) return;
-      const title = text(a) || a.getAttribute("aria-label") || a.title;
-      if (!title || title.length > 60) return;
-      const root = a.closest("nav, aside, [role=navigation], [data-pg-nav]");
-      const group = groupOf(a, root);
-      let id2 = a.dataset.pgScreen || slug(group && !title.toLowerCase().includes(group.toLowerCase()) ? `${group} ${title}` : title);
-      while (seen.has(id2)) id2 += "2";
-      seen.add(id2);
-      const keywords = (a.dataset.pgKeywords || "").split(",").map((k) => k.trim()).filter(Boolean);
-      out.push({ id: id2, title, group, keywords, href, link: a });
-    });
-    return out;
-  }
-
   // sdk/web/src/dom.ts
-  var SECRET2 = /pass(word|code|phrase)|\bpin\b|\botp\b|cvv|cvc|card ?number|secret|api ?key|token/i;
+  var SECRET = /pass(word|code|phrase)|\bpin\b|\botp\b|cvv|cvc|card ?number|secret|api ?key|token/i;
   var CONTROLS = "input, select, textarea, button, [role=combobox], [role=textbox], [role=listbox]";
   var WIDGET_ATTR = "data-airhail-widget";
   function clean(text2, max = 80) {
@@ -636,12 +145,12 @@ registerProcessor("pg-capture", PgCapture);
     return clean(column) || (named ? hint : "") || (field ? nearby(he) : "") || hint || clean(he.title) || clean(he.querySelector?.("img[alt]")?.getAttribute("alt")) || clean(he.querySelector?.("svg title")?.textContent) || (field ? clean(he.name || he.id) : "");
   }
   function isSecretName(name) {
-    return SECRET2.test(name);
+    return SECRET.test(name);
   }
   function isSecret(el, label = labelOf(el)) {
     const he = el;
     const auto = he.getAttribute("autocomplete") || "";
-    return he.type === "password" || /cc-|password|one-time-code/.test(auto) || !["none", "", void 0].includes(styleOf(he).webkitTextSecurity) || [label, he.name, he.id, he.placeholder].some((t) => typeof t === "string" && SECRET2.test(t));
+    return he.type === "password" || /cc-|password|one-time-code/.test(auto) || !["none", "", void 0].includes(styleOf(he).webkitTextSecurity) || [label, he.name, he.id, he.placeholder].some((t) => typeof t === "string" && SECRET.test(t));
   }
   var COUNTER = "airhail:refs";
   var counter = 0;
@@ -1163,7 +672,7 @@ registerProcessor("pg-capture", PgCapture);
     for (let e = within?.parentElement; e; e = e.parentElement) if (scrolls(e, sideways)) return e;
     return within && room > 8 ? page : void 0;
   }
-  function place2(target) {
+  function place(target) {
     const want = same(target).replace(/^the | (section|part|area)$/g, "");
     const d = openDialog();
     const root = d || document.body;
@@ -1172,7 +681,7 @@ registerProcessor("pg-capture", PgCapture);
     return pick(titled, (e) => clean(e.getAttribute("aria-label") || e.textContent, 80), want);
   }
   async function scroll(to, target, little = false) {
-    const named = target ? place2(target) : void 0;
+    const named = target ? place(target) : void 0;
     if (target && !named) throw new Error(`I can't see "${target}" on this screen`);
     if (!to) {
       if (!named) throw new Error("scroll where?");
@@ -1192,6 +701,556 @@ registerProcessor("pg-capture", PgCapture);
       throw new Error(`it's already at the ${to === "down" || to === "bottom" ? "bottom" : to === "up" ? "top" : to + " end"}`);
     }
     await settle(150, 2500);
+  }
+
+  // sdk/web/src/undo.ts
+  var Undo = class {
+    /** The starting point is kept by the client, so it survives the page loading again. */
+    constructor(keep, recall, navigate) {
+      this.keep = keep;
+      this.recall = recall;
+      this.navigate = navigate;
+      this.steps = [];
+    }
+    begin() {
+      this.steps = [];
+      this.keep(JSON.stringify({ href: location.href, length: history.length }));
+    }
+    from() {
+      try {
+        return JSON.parse(this.recall() || "");
+      } catch {
+        return void 0;
+      }
+    }
+    /** Something was done that can't be taken back. */
+    never() {
+      const from = this.from();
+      if (from) this.keep(JSON.stringify({ ...from, final: true }));
+    }
+    /** How to take one change back, such as an action's own `undo`. */
+    add(step) {
+      this.steps.push(step);
+    }
+    /** Call before a field is filled in. */
+    field(el, enter) {
+      const input = el;
+      if (el instanceof HTMLInputElement && input.type === "checkbox") {
+        const was = input.checked;
+        this.add(() => {
+          if (input.isConnected && input.checked !== was) input.click();
+        });
+      } else if (el instanceof HTMLInputElement && !["radio", "password", "file"].includes(input.type) || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) {
+        const was = input.value;
+        this.add(() => input.isConnected ? fill(el, was, enter) : void 0);
+      } else this.never();
+    }
+    /** After the command: what would take it back, or nothing. */
+    finish() {
+      const from = this.from(), steps = this.steps.splice(0);
+      this.keep();
+      if (!from || from.final || !steps.length && location.href === from.href) return void 0;
+      return async () => {
+        for (const step of steps.reverse()) await step();
+        if (location.href === from.href) return;
+        const back = history.length - from.length;
+        const url = new URL(from.href);
+        if (back > 0) history.go(-back);
+        else if (this.navigate) this.navigate(url.pathname + url.search + url.hash);
+        else location.assign(from.href);
+      };
+    }
+  };
+
+  // sdk/web/src/config.ts
+  var TIMEOUT = 2e4;
+  var SECRET2 = /pass(word|code|phrase)|(^|[_-])(pin|otp)$|[a-z](Pin|Otp)$|cvv|cvc|card[_-]?number|secret|api[_-]?key|token/;
+  var MAX_ITEMS = 50;
+  async function fetchConfig(url) {
+    const at = new URL(url, location.href);
+    if (at.origin !== location.origin) throw new Error(`the config must come from this site, not ${at.origin}`);
+    const r = await fetch(at.href, { credentials: "same-origin" });
+    if (!r.ok) throw new Error(`${at.pathname}: HTTP ${r.status}`);
+    return await r.json();
+  }
+  function dig(data, path) {
+    if (!path) return data;
+    return path.split(".").reduce((d, k) => d !== null && typeof d === "object" && Object.prototype.hasOwnProperty.call(d, k) ? d[k] : void 0, data);
+  }
+  function template(text2, data) {
+    return text2.replace(/\{([\w.\-]+)\}/g, (_, path) => {
+      const v = dig(data, path);
+      return v === void 0 || v === null ? "" : typeof v === "number" ? v.toLocaleString() : typeof v === "object" ? "" : String(v);
+    });
+  }
+  function headerValue(text2) {
+    let missing = false;
+    const out = text2.replace(/\{(meta|cookie|localStorage|sessionStorage):([^}]+)\}/g, (_, from, name) => {
+      let v;
+      if (from === "meta") v = document.querySelector(`meta[name="${CSS.escape(name)}"]`)?.getAttribute("content");
+      else if (from === "cookie") {
+        const c = document.cookie.split("; ").find((x) => x.startsWith(name + "="));
+        v = c && decodeURIComponent(c.slice(name.length + 1));
+      } else v = (from === "localStorage" ? localStorage : sessionStorage).getItem(name);
+      if (!v) missing = true;
+      return v || "";
+    });
+    return missing ? void 0 : out;
+  }
+  var spec = (p) => typeof p === "string" ? { type: p } : p;
+  function paramsFor(params, path = "") {
+    return Object.fromEntries(Object.entries(params || {}).map(([name, p]) => {
+      const { as, in: _, send: __, values, ...s } = spec(p);
+      const required = s.required || holes(path).includes(name) || !!as && holes(path).includes(as);
+      return [name, {
+        ...s,
+        ...values && !s.enum ? { type: "enum", enum: Object.keys(values) } : {},
+        ...required ? { required: true } : {}
+      }];
+    }));
+  }
+  function holes(path) {
+    return Array.from(path.matchAll(/\{([\w.\-]+)\}/g), (m) => m[1]);
+  }
+  function place2(path, params, specs = {}) {
+    const rest = [];
+    const inPath = {};
+    for (const [name, given] of Object.entries(params)) {
+      if (given === void 0 || given === null || given === "") continue;
+      const s = specs[name] === void 0 ? void 0 : spec(specs[name]);
+      if (!s) throw new Error(`unknown value "${name}"`);
+      const key2 = s.as || name;
+      const code = Object.keys(s.values || {}).find((k) => k.toLowerCase() === String(given).toLowerCase());
+      const value = code !== void 0 ? s.values[code] : s.send === "number" ? Number(given) : given;
+      if (s.send === "number" && !Number.isFinite(value)) throw new Error(`"${given}" isn't a number (${name})`);
+      if (holes(path).includes(key2) || holes(path).includes(name)) inPath[holes(path).includes(key2) ? key2 : name] = String(value);
+      else rest.push([key2, value, s.in]);
+    }
+    const filled = path.replace(/\{([\w.\-]+)\}/g, (_, name) => {
+      const v = inPath[name];
+      if (v === void 0) throw new Error(`"${name}" is needed`);
+      if (/^\.{0,2}$/.test(v)) throw new Error(`"${v}" can't be a ${name}`);
+      return encodeURIComponent(v);
+    });
+    return { path: filled, rest };
+  }
+  function setDeep(body, key2, value) {
+    const parts = key2.split(".");
+    if (parts.some((p) => p === "__proto__" || p === "constructor" || p === "prototype")) return;
+    const last = parts.pop();
+    let at = body;
+    for (const p of parts) at = at[p] ??= {};
+    at[last] = value;
+  }
+  function withoutSecrets(data, depth = 0) {
+    if (depth > 6 || data === null || typeof data !== "object") return data;
+    if (Array.isArray(data)) return data.map((d) => withoutSecrets(d, depth + 1));
+    return Object.fromEntries(Object.entries(data).filter(([k]) => !SECRET2.test(k) && !SECRET2.test(k.toLowerCase())).map(([k, v]) => [k, withoutSecrets(v, depth + 1)]));
+  }
+  async function problem(r) {
+    const known = {
+      401: "you're not signed in",
+      403: "you're not allowed to do that",
+      404: "it wasn't found",
+      429: "too many requests; try again in a moment"
+    };
+    let detail = "";
+    try {
+      const d = await r.json();
+      const m = [d.message, d.detail, d.error?.message, d.error, d.title].find((x) => typeof x === "string");
+      detail = String(m || "").slice(0, 200);
+    } catch {
+    }
+    return known[r.status] || detail || `the app answered with error ${r.status}`;
+  }
+  var isRead = (r) => (r.method || "GET") === "GET" || r.readOnly === true;
+  function applyConfig(cfg, pg, has, opts) {
+    const api = cfg.api || {};
+    const base = new URL((api.base || "/").replace(/\/?$/, "/"), location.href);
+    async function call(req, params, specs) {
+      const method = req.method || "GET";
+      const { path, rest } = place2(req.path, params, specs);
+      const url = new URL(path.replace(/^\/+/, ""), base);
+      if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname)) throw new Error("that address is outside the app's API");
+      const body = {};
+      let hasBody = method !== "GET" && method !== "DELETE";
+      for (const [key2, value, where] of rest) {
+        if (where === "query" || where !== "body" && !hasBody) url.searchParams.set(key2, String(value));
+        else {
+          setDeep(body, key2, value);
+          hasBody = true;
+        }
+      }
+      const headers = { Accept: "application/json", ...hasBody ? { "Content-Type": "application/json" } : {} };
+      for (const [k, v] of Object.entries(api.headers || {})) {
+        const h = headerValue(v);
+        if (h !== void 0) headers[k] = h;
+      }
+      Object.assign(headers, await opts.headers?.());
+      const stop = new AbortController();
+      const timer = setTimeout(() => stop.abort(), TIMEOUT);
+      try {
+        const r = await fetch(url.href, {
+          method,
+          headers,
+          signal: stop.signal,
+          credentials: api.credentials || "same-origin",
+          ...hasBody ? { body: JSON.stringify(body) } : {}
+        });
+        if (!r.ok) throw new Error(await problem(r));
+        const text2 = await r.text();
+        if (!text2) return {};
+        try {
+          return withoutSecrets(JSON.parse(text2));
+        } catch {
+          throw new Error("the app didn't answer with data");
+        }
+      } catch (e) {
+        if (e?.name === "AbortError") throw new Error("the app took too long to answer");
+        throw e instanceof TypeError ? new Error("the app couldn't be reached") : e;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    function result(data, x) {
+      const part = dig(data, x.pick);
+      const list = Array.isArray(part);
+      const shown = list ? { count: part.length, items: part } : part;
+      const small = list && part.length > MAX_ITEMS ? { count: part.length, first: part.slice(0, MAX_ITEMS) } : part;
+      if (!x.say) return small ?? {};
+      const say = template(x.say, list || part === null || typeof part !== "object" ? { value: part, ...list ? shown : {} } : part);
+      return { say, data: small };
+    }
+    const each = (all, kind, fn) => {
+      for (const [id2, x] of Object.entries(all || {})) {
+        if (has(kind, id2)) continue;
+        try {
+          fn(id2, x);
+        } catch (e) {
+          console.error(`AirHail: ${kind} "${id2}" in the config was left out:`, e);
+        }
+      }
+    };
+    const needs = (x, what) => {
+      if (!x) throw new Error(`it has no ${what}`);
+    };
+    each(cfg.screens, "screens", (id2, s) => {
+      needs(s.path, "path");
+      const shape = s.path.split("?")[0];
+      const pattern = new RegExp("^" + shape.split(/\{[\w.\-]+\}/).map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[^/?#]+") + "/?$");
+      pg.screen(id2, {
+        title: s.title || id2,
+        group: s.group,
+        description: s.description,
+        keywords: s.keywords,
+        params: paramsFor(s.params, s.path),
+        isActive: () => pattern.test(shape.startsWith("#") ? location.hash.split("?")[0] : location.pathname),
+        path: holes(shape).length ? void 0 : s.path,
+        open: (given) => {
+          const { path, rest } = place2(s.path, given, s.params);
+          const query = new URLSearchParams(rest.map(([k, v]) => [k, String(v)])).toString();
+          const to = path + (query ? (path.includes("?") ? "&" : "?") + query : "");
+          const url = new URL(to, location.href);
+          if (url.origin !== location.origin) throw new Error("that screen is on another site");
+          if (opts.navigate) return opts.navigate(to);
+          if (to.startsWith("#")) location.hash = to;
+          else if (cfg.routing === "history") {
+            history.pushState({}, "", to);
+            window.dispatchEvent(new PopStateEvent("popstate", { state: {} }));
+          } else location.assign(url.href);
+        }
+      });
+    });
+    each(cfg.search, "search", (type2, s) => {
+      needs(s.request?.path, "request.path");
+      needs(s.title, "title");
+      if (!isRead(s.request)) throw new Error("a search may only read; set readOnly if this POST does");
+      const param = s.param || holes(s.request.path)[0] || "q";
+      pg.search(type2, {
+        description: s.description,
+        keywords: s.keywords,
+        handler: async (text2) => {
+          const items = dig(await call(s.request, { [param]: text2 }, { [param]: "string" }), s.items);
+          if (!Array.isArray(items)) throw new Error(`the search didn't return a list; check "items" in the config`);
+          return items.slice(0, 20).map((it) => ({
+            title: template(s.title, it),
+            subtitle: s.subtitle && template(s.subtitle, it),
+            screen: s.screen,
+            params: Object.fromEntries(Object.entries(s.params || {}).map(([k, v]) => {
+              const whole = /^\{([\w.\-]+)\}$/.exec(v);
+              return [k, whole ? dig(it, whole[1]) : template(v, it)];
+            }))
+          }));
+        }
+      });
+    });
+    each(cfg.queries, "queries", (id2, q) => {
+      needs(q.request?.path, "request.path");
+      if (!isRead(q.request)) throw new Error("a question may only read; set readOnly if this POST does");
+      pg.query(id2, {
+        title: q.title || id2,
+        description: q.description,
+        keywords: q.keywords,
+        params: paramsFor(q.params, q.request.path),
+        handler: async (p) => result(await call(q.request, p, q.params), q)
+      });
+    });
+    each(cfg.actions, "actions", (id2, a) => {
+      needs(a.request?.path, "request.path");
+      pg.action(id2, {
+        title: a.title || id2,
+        description: a.description,
+        keywords: a.keywords,
+        params: paramsFor(a.params, a.request.path),
+        risk: a.risk === "blocked" ? "blocked" : isRead(a.request) ? a.risk || "safe" : "confirm",
+        // whatever the file says
+        handler: async (p) => result(await call(a.request, p, a.params), a)
+      });
+    });
+    each(cfg.tasks, "tasks", (id2, t) => {
+      needs(t.request?.path, "request.path");
+      pg.task(id2, {
+        title: t.title || id2,
+        description: t.description,
+        keywords: t.keywords,
+        params: paramsFor(t.params, t.request.path),
+        risk: t.risk === "blocked" ? "blocked" : isRead(t.request) ? t.risk || "safe" : "confirm",
+        handler: async (p, ctx) => {
+          ctx.progress("Working...");
+          const data = await call(t.request, p, t.params);
+          const url = t.url && new URL(template(t.url, data), location.href);
+          return {
+            say: t.say ? template(t.say, dig(data, t.pick)) : void 0,
+            ...url && /^https?:$/.test(url.protocol) ? { url: url.href } : {}
+          };
+        }
+      });
+    });
+  }
+
+  // sdk/web/src/audio.ts
+  var WORKLET = `
+class PgCapture extends AudioWorkletProcessor {
+  process(inputs) {
+    const ch = inputs[0] && inputs[0][0];
+    if (ch) this.port.postMessage(ch.slice(0));
+    return true;
+  }
+}
+registerProcessor("pg-capture", PgCapture);
+`;
+  var MicStopped = class extends Error {
+    constructor() {
+      super(...arguments);
+      this.name = "MicStopped";
+    }
+  };
+  var Mic = class {
+    /** `worklet`: address of the capture script, where pages may not run one made on the spot. */
+    constructor(onChunk, worklet) {
+      this.onChunk = onChunk;
+      this.worklet = worklet;
+      this.buffer = [];
+      this.stops = 0;
+      this.pos = 0;
+      // resampling position
+      this.muted = false;
+      // e.g. while our own reply is being spoken
+      this.level = 0;
+    }
+    get running() {
+      return !!this.stream;
+    }
+    async start() {
+      const stops = this.stops;
+      while (this.opening) await this.opening.catch(() => {
+      });
+      if (stops !== this.stops) throw new MicStopped();
+      if (this.stream) return;
+      this.opening = this.open(stops).finally(() => {
+        this.opening = void 0;
+      });
+      return this.opening;
+    }
+    /** `stops`: how often stop() was called before. Once more, and this recording isn't wanted. */
+    async open(stops) {
+      const load = async (ctx2) => {
+        const url = this.worklet || URL.createObjectURL(new Blob([WORKLET], { type: "application/javascript" }));
+        try {
+          await ctx2.audioWorklet.addModule(url);
+        } finally {
+          if (!this.worklet) URL.revokeObjectURL(url);
+        }
+        return ctx2;
+      };
+      let ctx = new AudioContext({ sampleRate: 16e3 });
+      let stream, src;
+      try {
+        await load(ctx);
+        stream = await navigator.mediaDevices.getUserMedia({ audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+          channelCount: 1
+        } });
+        try {
+          src = ctx.createMediaStreamSource(stream);
+        } catch {
+          ctx.close().catch(() => {
+          });
+          ctx = await load(new AudioContext());
+          src = ctx.createMediaStreamSource(stream);
+        }
+        if (ctx.state === "suspended") {
+          await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 1e3))]);
+          if (ctx.state !== "running") {
+            const c = ctx, go2 = () => {
+              if (c.state !== "closed") c.resume().catch(() => {
+              });
+            };
+            for (const e of ["pointerdown", "keydown"]) window.addEventListener(e, go2, { once: true });
+          }
+        }
+        if (stops !== this.stops) throw new MicStopped();
+      } catch (e) {
+        stream?.getTracks().forEach((t) => t.stop());
+        ctx.close().catch(() => {
+        });
+        throw e;
+      }
+      this.ctx = ctx;
+      this.stream = stream;
+      this.node = new AudioWorkletNode(this.ctx, "pg-capture");
+      const ratio = this.ctx.sampleRate / 16e3;
+      this.node.port.onmessage = (e) => {
+        const input = e.data;
+        let peak = 0;
+        while (this.pos + ratio <= input.length) {
+          const a = Math.floor(this.pos), b = Math.floor(this.pos + ratio);
+          let sum = 0;
+          for (let i = a; i < b; i++) sum += input[i];
+          const v = sum / Math.max(1, b - a);
+          peak = Math.max(peak, Math.abs(v));
+          this.buffer.push(v);
+          this.pos += ratio;
+        }
+        this.pos -= input.length;
+        this.level = Math.min(1, peak * 4);
+        if (this.buffer.length >= 1600) {
+          const pcm = new Int16Array(this.buffer.length);
+          for (let i = 0; i < pcm.length; i++) {
+            const s = this.muted ? 0 : Math.max(-1, Math.min(1, this.buffer[i]));
+            pcm[i] = s < 0 ? s * 32768 : s * 32767;
+          }
+          this.buffer = [];
+          this.onChunk(pcm.buffer);
+        }
+      };
+      src.connect(this.node);
+    }
+    stop() {
+      this.stops++;
+      this.node?.disconnect();
+      this.stream?.getTracks().forEach((t) => t.stop());
+      this.ctx?.close().catch(() => {
+      });
+      this.stream = void 0;
+      this.ctx = void 0;
+      this.node = void 0;
+      this.buffer = [];
+      this.pos = 0;
+      this.level = 0;
+    }
+  };
+  var Voice = class {
+    constructor(lang) {
+      this.lang = lang;
+    }
+    get available() {
+      return typeof speechSynthesis !== "undefined";
+    }
+    get speaking() {
+      return this.available && (speechSynthesis.speaking || speechSynthesis.pending);
+    }
+    say(text2) {
+      if (!this.available || !text2) return Promise.resolve();
+      return new Promise((resolve) => {
+        const u = new SpeechSynthesisUtterance(text2.slice(0, 300));
+        if (this.lang) u.lang = this.lang;
+        u.rate = 1.05;
+        u.onend = u.onerror = () => resolve();
+        speechSynthesis.cancel();
+        speechSynthesis.speak(u);
+        setTimeout(resolve, 15e3);
+      });
+    }
+    stop() {
+      if (this.available) speechSynthesis.cancel();
+    }
+  };
+  function browserRecognizer(lang, onPartial) {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) return Promise.reject(new Error("this browser has no speech recognition"));
+    return new Promise((resolve, reject) => {
+      const rec = new SR();
+      rec.lang = lang || navigator.language || "en-US";
+      rec.interimResults = true;
+      rec.maxAlternatives = 1;
+      let final = "";
+      rec.onresult = (e) => {
+        let interim = "";
+        for (let i = e.resultIndex; i < e.results.length; i++) {
+          if (e.results[i].isFinal) final += e.results[i][0].transcript;
+          else interim += e.results[i][0].transcript;
+        }
+        onPartial((final + interim).trim());
+      };
+      rec.onerror = (e) => e.error === "no-speech" ? resolve("") : reject(new Error(e.error));
+      rec.onend = () => resolve(final.trim());
+      rec.start();
+    });
+  }
+
+  // sdk/web/src/discover.ts
+  var DEFAULT_SELECTOR = "nav a[href], aside a[href], [role=navigation] a[href], [data-pg-nav] a[href]";
+  function text(el) {
+    return (el?.textContent || "").replace(/\s+/g, " ").trim();
+  }
+  function slug(s) {
+    const words2 = s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(" ").filter(Boolean);
+    const id2 = words2.map((w, i) => i ? w[0].toUpperCase() + w.slice(1) : w).join("");
+    return /^[a-z]/.test(id2) ? id2 : "screen" + id2;
+  }
+  function groupOf(link, root) {
+    let el = link.parentElement;
+    while (el && el !== root && el !== document.body) {
+      const label = el.getAttribute("data-pg-group") || el.getAttribute("aria-label");
+      if (label) return label.trim();
+      const head = Array.from(el.children).find((c) => c !== link && !c.contains(link) && /^(SPAN|STRONG|B|H\d|SUMMARY|BUTTON|P|DIV)$/.test(c.tagName) && text(c).length > 0 && text(c).length < 40);
+      if (head && el.querySelector("a") !== null && el.tagName !== "NAV") return text(head);
+      el = el.parentElement;
+    }
+    return "";
+  }
+  function discoverScreens(selector) {
+    const out = [];
+    const seen = /* @__PURE__ */ new Set();
+    document.querySelectorAll(selector || DEFAULT_SELECTOR).forEach((a) => {
+      if (a.closest("[data-pg-ignore],[data-airhail-widget]")) return;
+      const href = a.getAttribute("href") || "";
+      if (!href || href === "#" || href.startsWith("javascript:") || href.startsWith("mailto:")) return;
+      if (a.origin && a.origin !== location.origin) return;
+      const title = text(a) || a.getAttribute("aria-label") || a.title;
+      if (!title || title.length > 60) return;
+      const root = a.closest("nav, aside, [role=navigation], [data-pg-nav]");
+      const group = groupOf(a, root);
+      let id2 = a.dataset.pgScreen || slug(group && !title.toLowerCase().includes(group.toLowerCase()) ? `${group} ${title}` : title);
+      while (seen.has(id2)) id2 += "2";
+      seen.add(id2);
+      const keywords = (a.dataset.pgKeywords || "").split(",").map((k) => k.trim()).filter(Boolean);
+      out.push({ id: id2, title, group, keywords, href, link: a });
+    });
+    return out;
   }
 
   // sdk/web/src/learn.ts
@@ -1365,6 +1424,13 @@ registerProcessor("pg-capture", PgCapture);
 .msg { margin: 6px 0; line-height: 1.35; } .msg.you { color: #374151; } .msg.you::before { content: "You: "; color: #9ca3af; }
 .msg.bot { color: #111827; } .msg.bot::before { content: "\u2192 "; color: ${accent}; font-weight: 700; } .msg.bad { color: #b91c1c; }
 .msg .meta { color: #9ca3af; font-size: 11px; margin-left: 4px; }
+.tools { display: flex; gap: 6px; align-items: center; }
+.tool { font-size: 12px; border: 1px solid #d1d5db; border-radius: 6px; background: #fff; color: #374151; padding: 2px 8px; cursor: pointer; }
+.tool:hover { border-color: ${accent}; color: ${accent}; }
+.after { margin: -2px 0 6px 16px; display: flex; gap: 10px; }
+.after button { border: none; background: none; padding: 0; font-size: 11px; color: #6b7280; text-decoration: underline; cursor: pointer; }
+.after button:disabled { text-decoration: none; cursor: default; }
+.box.results .list { max-height: 190px; overflow-y: auto; }
 .examples { padding: 4px 14px 8px; display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { font-size: 12px; border: 1px solid #e5e7eb; background: #f9fafb; border-radius: 999px; padding: 4px 10px; cursor: pointer; color: #374151; }
 .chip:hover { border-color: ${accent}; color: ${accent}; }
@@ -1410,6 +1476,7 @@ registerProcessor("pg-capture", PgCapture);
           this.rehome();
         }, 60);
       });
+      this.greeted = false;
       this.host = document.createElement("div");
       this.host.setAttribute(WIDGET_ATTR, "panel");
       this.root = this.host.attachShadow({ mode: opts.guarded ? "closed" : "open" });
@@ -1419,11 +1486,13 @@ registerProcessor("pg-capture", PgCapture);
         <div class="toasts"></div>
         <div class="panel" role="dialog" aria-label="Voice commands">
           <div class="head"><b></b>
+            <span class="tools"><button class="tool past" title="Earlier commands">History</button>
+            <button class="tool help" title="What can I say?" aria-label="What can I say?">?</button>
             <select class="mode" aria-label="Listening mode" ${opts.voice ? "" : "hidden"}>
               <option value="push">Push to talk</option>
               <option value="after-task">Hands-free</option>
               ${opts.always ? '<option value="always">Always listening</option>' : ""}
-            </select></div>
+            </select></span></div>
           <div class="status"><span class="dot"></span><span class="text">Connecting...</span></div>
           <label class="wake" hidden>Wake words <input type="text" maxlength="200" placeholder="Hey Acme"></label>
           <div class="log" aria-live="polite"></div>
@@ -1458,7 +1527,10 @@ registerProcessor("pg-capture", PgCapture);
         c.onclick = () => this.on.submit(e);
         ex.appendChild(c);
       }
+      this.$(".help").onclick = () => this.on.help();
+      this.$(".past").onclick = () => this.showPast();
       const input = this.$(".row input");
+      let back = -1;
       const send = () => {
         const t = input.value.trim();
         if (t) {
@@ -1468,7 +1540,16 @@ registerProcessor("pg-capture", PgCapture);
       };
       input.addEventListener("keydown", (e) => {
         e.stopPropagation();
-        if (e.key === "Enter") send();
+        if (e.key === "Enter") {
+          back = -1;
+          send();
+        }
+        if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+          const past = this.on.history();
+          back = Math.max(-1, Math.min(past.length - 1, back + (e.key === "ArrowUp" ? 1 : -1)));
+          input.value = back < 0 ? "" : past[back];
+          e.preventDefault();
+        }
         if (e.key === "Escape") {
           e.preventDefault();
           this.close();
@@ -1513,12 +1594,27 @@ registerProcessor("pg-capture", PgCapture);
     }
     open() {
       this.$(".panel").classList.add("open");
+      if (!this.greeted) {
+        this.greeted = true;
+        if (this.on.firstTime()) this.tour();
+      }
+    }
+    tour() {
+      if (this.confirming) return;
+      const box = document.createElement("div");
+      box.className = "box results tour";
+      box.innerHTML = `<div class="q">New here?</div><div>Press the microphone or type what you need, such as
+      "open" and a screen's name. Anything that changes data asks you first.</div>
+      <button class="btn show">What can I say?</button><button class="btn ghost shut">Got it</button>`;
+      box.querySelector(".show").onclick = () => this.on.help();
+      box.querySelector(".shut").onclick = () => this.slot(null);
+      this.slot(box);
     }
     close() {
       this.$(".panel").classList.remove("open");
     }
     toggle() {
-      this.$(".panel").classList.toggle("open");
+      this.isOpen ? this.close() : this.open();
     }
     get isOpen() {
       return this.$(".panel").classList.contains("open");
@@ -1571,8 +1667,67 @@ registerProcessor("pg-capture", PgCapture);
     addUser(text2) {
       this.addMsg("you", text2);
     }
-    addReply(text2, ok = true, meta) {
+    addReply(text2, ok = true, meta, then) {
       this.addMsg(ok ? "bot" : "bot bad", text2, meta);
+      if (!then?.undo && !then?.wrong) return;
+      const row = document.createElement("div");
+      row.className = "after";
+      const button = (cls, label, click) => {
+        const b = document.createElement("button");
+        b.className = cls;
+        b.textContent = label;
+        b.onclick = () => click(b);
+        row.appendChild(b);
+      };
+      const { undo, wrong } = then;
+      if (undo) button("undo", "Undo", (b) => {
+        b.remove();
+        undo();
+      });
+      if (wrong) button("wrong", "That was wrong", (b) => {
+        b.disabled = true;
+        b.textContent = "Noted, thank you";
+        wrong();
+      });
+      const log = this.$(".log");
+      log.appendChild(row);
+      log.scrollTop = log.scrollHeight;
+    }
+    /** Only the last command can be undone. */
+    dropUndo() {
+      this.root.querySelectorAll(".after .undo").forEach((b) => b.remove());
+    }
+    showList(title, empty, items) {
+      if (this.confirming) return;
+      this.open();
+      const box = document.createElement("div");
+      box.className = "box results";
+      box.innerHTML = `<div class="q"></div><div class="list"></div><button class="btn ghost shut">Close</button>`;
+      box.querySelector(".q").textContent = items.length ? title : empty;
+      const list = box.querySelector(".list");
+      for (const it of items) {
+        const b = document.createElement("button");
+        b.className = "item";
+        b.textContent = it.label;
+        b.onclick = () => {
+          this.slot(null);
+          it.click();
+        };
+        list.appendChild(b);
+      }
+      box.querySelector(".shut").onclick = () => this.slot(null);
+      this.slot(box);
+    }
+    /** `run`: complete as it is. Otherwise it goes into the box, to be finished. */
+    showHelp(items) {
+      this.showList("You can say, or type:", "Ask for any screen by its name.", items.map((it) => ({ label: it.label, click: () => it.run ? this.on.submit(it.text) : this.suggest(it.text, false) })));
+    }
+    showPast() {
+      this.showList(
+        "Asked in this tab:",
+        "Nothing asked in this tab yet.",
+        this.on.history().map((t) => ({ label: t, click: () => this.on.submit(t) }))
+      );
     }
     slot(el) {
       const s = this.$(".slot");
@@ -1628,11 +1783,11 @@ registerProcessor("pg-capture", PgCapture);
       this.slot(box);
     }
     /** Put text in the box, for the person to correct. */
-    suggest(text2) {
+    suggest(text2, all = true) {
       this.focusInput();
       const box = this.$(".row input");
       box.value = text2;
-      box.select();
+      if (all) box.select();
     }
     clearSlot() {
       this.slot(null);
@@ -1713,6 +1868,11 @@ registerProcessor("pg-capture", PgCapture);
   var AirHailClient = class {
     constructor(opts) {
       this.opts = opts;
+      this.undoer = new Undo(
+        (v) => this.keep("undo", v),
+        () => this.recall("undo"),
+        (href) => this.opts.navigate ? this.opts.navigate(href) : location.assign(href)
+      );
       this.version = VERSION;
       this.screens = /* @__PURE__ */ new Map();
       this.searches = /* @__PURE__ */ new Map();
@@ -1819,6 +1979,12 @@ registerProcessor("pg-capture", PgCapture);
             mic: () => this.toggleListening(),
             mode: (m) => this.setMode(m),
             wake: (t) => this.setWakeWords(t.split(",")),
+            help: () => this.showHelp(),
+            history: () => this.history(),
+            firstTime: () => {
+              if (this.recall("seen", true)) return false;
+              return this.keep("seen", "1", true);
+            },
             pick: (item) => this.openResult(item)
           });
           this.widget.setState(this.state);
@@ -2188,12 +2354,54 @@ registerProcessor("pg-capture", PgCapture);
       if (!this.ready) return Promise.resolve({ ok: false, say: "Still connecting. Try again in a second." });
       this.cancelled = false;
       this.spoken = true;
+      this.begin(text2);
       this.widget?.addUser(text2);
       this.widget?.clearSlot();
       const go2 = () => this.send({ type: "text", text: text2, voice, context: this.look() });
       if (busy()) settle(60, 2e3).then(go2);
       else go2();
       return new Promise((resolve) => this.waiting.push(resolve));
+    }
+    begin(text2) {
+      this.undoer.begin();
+      this.widget?.dropUndo();
+      const past = this.history().filter((t) => t !== text2);
+      this.keep("history", JSON.stringify([text2, ...past].slice(0, 20)));
+    }
+    /** What was asked in this tab, newest first. */
+    history() {
+      try {
+        return JSON.parse(this.recall("history") || "[]");
+      } catch {
+        return [];
+      }
+    }
+    /** What can be said here, in the panel. */
+    showHelp() {
+      const m = this.manifest();
+      const title = (x) => String(x.title || x.id);
+      const items = [];
+      const add = (label, text2, list = [], params) => items.push({ label, text: text2, run: !Object.keys(params || {}).length });
+      for (const x of m.queries.slice(0, 4)) add(title(x), title(x), [], x.params);
+      for (const x of m.actions.filter((a) => a.risk !== "blocked").slice(0, 4)) add(title(x), title(x), [], x.params);
+      for (const x of m.tasks.slice(0, 3)) add(title(x), title(x), [], x.params);
+      for (const x of m.search.slice(0, 3)) items.push({ label: `Find a ${x.type}`, text: `find ${x.type} `, run: false });
+      for (const x of m.screens.slice(0, 12)) add(`Open ${title(x)}`, `open ${title(x)}`);
+      this.widget?.showHelp(items);
+    }
+    /** Tell the dashboard that this reply wasn't what was meant. */
+    wrong(ref) {
+      this.send({ type: "wrong", ref });
+    }
+    async undoLast(undo) {
+      if (this.state === "thinking" || !await this.ask("Undo the last command?")) return;
+      try {
+        await undo();
+        this.widget?.addReply("Undone.");
+      } catch (e) {
+        console.error("AirHail: undo failed", e);
+        this.widget?.addReply("Couldn't undo that. Please check the screen.", false);
+      }
     }
     /** Open the panel, ready to type. */
     open() {
@@ -2412,6 +2620,7 @@ registerProcessor("pg-capture", PgCapture);
           }
           this.fromVoice = true;
           this.cancelled = false;
+          this.begin(m.text);
           this.widget?.addUser(m.text);
           this.widget?.clearSlot();
           this.emit("heard", m.text);
@@ -2466,7 +2675,13 @@ registerProcessor("pg-capture", PgCapture);
     async finish(o) {
       const t = o.timing || {};
       const meta = o.path === "fast" ? `instant \xB7 ${Math.round(t.server_ms ?? t.total_ms ?? 0)} ms` : o.path === "model" ? `${((t.server_ms ?? 0) / 1e3).toFixed(1)} s` : void 0;
-      this.widget?.addReply(o.say, o.ok, meta);
+      const undo = this.undoer.finish();
+      const ref = o.ref;
+      this.widget?.addReply(o.say, o.ok, meta, {
+        undo: undo && (() => this.undoLast(undo)),
+        wrong: ref ? () => this.wrong(ref) : void 0
+      });
+      if (o.help) this.showHelp();
       this.waiting.shift()?.(o);
       this.emit("done", o);
       const wasVoice = this.fromVoice;
@@ -2544,6 +2759,7 @@ registerProcessor("pg-capture", PgCapture);
       try {
         const done = await this.opts.host?.run?.(call, (q) => this.ask(q));
         if (done) {
+          if (tool !== "navigate" && tool !== "look") this.undoer.never();
           const context = (await this.after()).data.context;
           return { ...done, data: { context, ...done.ok || done.declined ? {} : { problem: done.error } } };
         }
@@ -2569,6 +2785,8 @@ registerProcessor("pg-capture", PgCapture);
               return { ok: false, declined: true, error: "the user said no" };
             }
             const result = await a.handler(args.params || {});
+            if (a.undo) this.undoer.add(() => a.undo(args.params || {}, result));
+            else this.undoer.never();
             const r = await this.after();
             return { ok: true, data: { result, context: r.data.context } };
           }
@@ -2579,6 +2797,7 @@ registerProcessor("pg-capture", PgCapture);
             if ((confirm || t.risk === "confirm") && !await this.ask(question(t.title, args.params, names2))) {
               return { ok: false, declined: true, error: "the user said no" };
             }
+            this.undoer.never();
             this.startTask(t, args.params || {});
             return { ok: true, data: { started: true } };
           }
@@ -2599,6 +2818,7 @@ registerProcessor("pg-capture", PgCapture);
               return { ok: false, declined: true, error: "the user said no" };
             }
             await flash(el, 300);
+            this.undoer.field(el, !!args.enter);
             try {
               await fill(el, String(args.value ?? ""), !!args.enter);
             } catch (e) {
@@ -2614,6 +2834,7 @@ registerProcessor("pg-capture", PgCapture);
             }
             if (!visible(el)) return { ok: false, error: "it went away before it could be pressed" };
             await flash(el, 300);
+            this.undoer.never();
             press(el);
             return await this.after(el);
           }
@@ -2660,6 +2881,8 @@ registerProcessor("pg-capture", PgCapture);
       document.removeEventListener("click", this.onClick, true);
       this.keep("resume");
       this.keep("mode");
+      this.keep("history");
+      this.keep("undo");
       window.removeEventListener("keydown", this.onKey, true);
       window.removeEventListener("focus", this.onLook);
       document.removeEventListener("visibilitychange", this.onLook);

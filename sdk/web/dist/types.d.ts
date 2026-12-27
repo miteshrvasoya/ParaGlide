@@ -78,6 +78,8 @@ export interface ActionOptions {
      *  names a payment or trade are blocked even if you leave this out. */
     risk?: "safe" | "confirm" | "blocked";
     handler: (params: Values) => any | Promise<any>;
+    /** Takes it back again. With this, the reply has an Undo button; without it, it has none. */
+    undo?: (params: Values, result: any) => void | Promise<void>;
 }
 export interface TaskProgress {
     /** Update the line shown under the running task. */

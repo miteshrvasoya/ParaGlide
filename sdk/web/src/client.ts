@@ -1,5 +1,6 @@
 /** The SDK's core: what the app registered, the server connection, and running calls. */
 
+import { Undo } from "./undo";
 import { AppConfig, applyConfig, fetchConfig } from "./config";
 import { Mic, Voice, browserRecognizer } from "./audio";
 import { discoverScreens, FoundScreen } from "./discover";
@@ -52,6 +53,8 @@ function parseKeys(spec: string | false | undefined): ((e: KeyboardEvent) => boo
 }
 
 export class AirHailClient {
+  private undoer = new Undo((v) => this.keep("undo", v), () => this.recall("undo"),
+    (href) => (this.opts.navigate ? this.opts.navigate(href) : location.assign(href)));
   readonly version = VERSION;
   private screens = new Map<string, ScreenOptions>();
   private searches = new Map<string, SearchOptions>();
@@ -125,6 +128,12 @@ export class AirHailClient {
           mic: () => this.toggleListening(),
           mode: (m) => this.setMode(m),
           wake: (t) => this.setWakeWords(t.split(",")),
+          help: () => this.showHelp(),
+          history: () => this.history(),
+          firstTime: () => {
+            if (this.recall("seen", true)) return false;
+            return this.keep("seen", "1", true);            // storage blocked: never nag
+          },
           pick: (item) => this.openResult(item),
         });
         this.widget.setState(this.state);
@@ -453,12 +462,54 @@ export class AirHailClient {
     if (!this.ready) return Promise.resolve({ ok: false, say: "Still connecting. Try again in a second." });
     this.cancelled = false;
     this.spoken = true;
+    this.begin(text);
     this.widget?.addUser(text);
     this.widget?.clearSlot();
     const go = () => this.send({ type: "text", text, voice, context: this.look() });
     if (busy()) settle(60, 2000).then(go);         // what they mean may still be loading
     else go();
     return new Promise((resolve) => this.waiting.push(resolve));
+  }
+
+  private begin(text: string): void {
+    this.undoer.begin();
+    this.widget?.dropUndo();
+    const past = this.history().filter((t) => t !== text);
+    this.keep("history", JSON.stringify([text, ...past].slice(0, 20)));      // this tab only
+  }
+
+  /** What was asked in this tab, newest first. */
+  history(): string[] {
+    try { return JSON.parse(this.recall("history") || "[]"); } catch { return []; }
+  }
+
+  /** What can be said here, in the panel. */
+  showHelp(): void {
+    const m = this.manifest();
+    const title = (x: Msg) => String(x.title || x.id);
+    const items: { label: string; text: string; run: boolean }[] = [];
+    const add = (label: string, text: string, list: Msg[] = [], params?: Msg) =>
+      items.push({ label, text, run: !Object.keys(params || {}).length });
+    for (const x of m.queries.slice(0, 4)) add(title(x), title(x), [], x.params);
+    for (const x of m.actions.filter((a: Msg) => a.risk !== "blocked").slice(0, 4)) add(title(x), title(x), [], x.params);
+    for (const x of m.tasks.slice(0, 3)) add(title(x), title(x), [], x.params);
+    for (const x of m.search.slice(0, 3)) items.push({ label: `Find a ${x.type}`, text: `find ${x.type} `, run: false });
+    for (const x of m.screens.slice(0, 12)) add(`Open ${title(x)}`, `open ${title(x)}`);
+    this.widget?.showHelp(items);
+  }
+
+  /** Tell the dashboard that this reply wasn't what was meant. */
+  private wrong(ref: number): void { this.send({ type: "wrong", ref }); }
+
+  private async undoLast(undo: () => Promise<void>): Promise<void> {
+    if (this.state === "thinking" || !(await this.ask("Undo the last command?"))) return;
+    try {
+      await undo();
+      this.widget?.addReply("Undone.");
+    } catch (e) {
+      console.error("AirHail: undo failed", e);
+      this.widget?.addReply("Couldn't undo that. Please check the screen.", false);
+    }
   }
 
   /** Open the panel, ready to type. */
@@ -669,6 +720,7 @@ export class AirHailClient {
         }
         this.fromVoice = true;
         this.cancelled = false;
+        this.begin(m.text);
         this.widget?.addUser(m.text);
         this.widget?.clearSlot();
         this.emit("heard", m.text);
@@ -725,7 +777,13 @@ export class AirHailClient {
     const t = o.timing || {};
     const meta = o.path === "fast" ? `instant · ${Math.round(t.server_ms ?? t.total_ms ?? 0)} ms`
       : o.path === "model" ? `${((t.server_ms ?? 0) / 1000).toFixed(1)} s` : undefined;
-    this.widget?.addReply(o.say, o.ok, meta);
+    const undo = this.undoer.finish();
+    const ref = (o as Msg).ref;
+    this.widget?.addReply(o.say, o.ok, meta, {
+      undo: undo && (() => this.undoLast(undo)),
+      wrong: ref ? () => this.wrong(ref) : undefined,
+    });
+    if ((o as Msg).help) this.showHelp();
     this.waiting.shift()?.(o);
     this.emit("done", o);
     const wasVoice = this.fromVoice;
@@ -808,6 +866,7 @@ export class AirHailClient {
     try {
       const done = await this.opts.host?.run?.(call, (q) => this.ask(q));
       if (done) {
+        if (tool !== "navigate" && tool !== "look") this.undoer.never();
         const context = (await this.after()).data.context;
         return { ...done, data: { context, ...(done.ok || done.declined ? {} : { problem: done.error }) } };
       }
@@ -834,6 +893,8 @@ export class AirHailClient {
             return { ok: false, declined: true, error: "the user said no" };
           }
           const result = await a.handler(args.params || {});
+          if (a.undo) this.undoer.add(() => a.undo!(args.params || {}, result));
+          else this.undoer.never();
           const r = await this.after();
           return { ok: true, data: { result, context: r.data.context } };
         }
@@ -845,6 +906,7 @@ export class AirHailClient {
               && !(await this.ask(question(t.title, args.params, names)))) {
             return { ok: false, declined: true, error: "the user said no" };
           }
+          this.undoer.never();
           this.startTask(t, args.params || {});
           return { ok: true, data: { started: true } };
         }
@@ -865,6 +927,7 @@ export class AirHailClient {
             return { ok: false, declined: true, error: "the user said no" };
           }
           await flash(el, 300);
+          this.undoer.field(el, !!args.enter);
           try {
             await fill(el, String(args.value ?? ""), !!args.enter);
           } catch (e: any) {
@@ -880,6 +943,7 @@ export class AirHailClient {
           }
           if (!visible(el)) return { ok: false, error: "it went away before it could be pressed" };
           await flash(el, 300);
+          this.undoer.never();
           press(el);
           return await this.after(el);
         }
@@ -947,6 +1011,8 @@ export class AirHailClient {
     document.removeEventListener("click", this.onClick, true);
     this.keep("resume");
     this.keep("mode");
+    this.keep("history");
+    this.keep("undo");
     window.removeEventListener("keydown", this.onKey, true);
     window.removeEventListener("focus", this.onLook);
     document.removeEventListener("visibilitychange", this.onLook);

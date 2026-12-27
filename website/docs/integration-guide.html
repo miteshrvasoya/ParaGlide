@@ -85,6 +85,13 @@
   },
 });</code></pre></div>
 <p>If the handler throws, the error message goes back to the model, which can recover. For example, it can search for the right product name and ask again. Use <code>risk: "confirm"</code> for anything that creates, changes, sends or deletes data.</p>
+<p><strong>Undo.</strong> Give an action an <code>undo</code> and the reply gets an Undo button:</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>pg.action("flagInvoice", {
+  title: "Flag an invoice", params: { number: "string" }, risk: "confirm",
+  handler: (p) =&gt; api.post(`/invoices/${p.number}/flag`),
+  undo: (p) =&gt; api.delete(`/invoices/${p.number}/flag`),
+});</code></pre></div>
+<p>The person is asked before it is undone. Without <code>undo</code>, a command that ran the action offers no Undo. Going to another screen and filling in fields can be undone without any code from you; pressing buttons and background tasks cannot.</p>
 <p><strong>Payments and trades are blocked.</strong> AirHail never runs anything that pays, transfers money, buys, sells or places an order. An action or task whose id or title says so ("payInvoice", "Buy shares", "Place order") is blocked automatically, and you can block any other with <code>risk: "blocked"</code>. Buttons such as "Pay now" are refused too. The person hears that they must do that step themselves; AirHail can still open the screen. Blocked items are also found in config files and in OpenAPI imports (an endpoint that looks like a payment is imported as blocked). Keep the id or title honest: a function named <code>doIt</code> that moves money needs <code>risk: "blocked"</code>, because the check can only read names.</p>
 <p><strong>Names in the question.</strong> For a param such as <code>bookId</code>, the question shows the book's name with the id: <em>Lend a book: book "Why Stars Hum" (3)?</em> The name comes from what your searches and queries returned during the request, never from the language model. This needs a search or query about the same thing (type <code>book</code>, or a query called <code>listBooks</code> or <code>books</code>) whose results have an <code>id</code> and a <code>name</code> or <code>title</code>. If the param's name doesn't say what it is, add <code>of</code>: <code>{ type: "id", of: "book" }</code>. When AirHail isn't sure, it shows only the id.</p>
 <h2 id="6-background-tasks">6. Background tasks</h2>

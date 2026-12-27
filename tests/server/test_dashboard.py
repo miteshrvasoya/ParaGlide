@@ -334,3 +334,26 @@ def test_adoption_counts_people_without_listing_them():
     assert [b["people"] for b in d["buckets"]][-2:] == [1, 2]
     assert [o["people"] for o in d["often"]] == [1, 1, 0, 0] and d["returning"] == 1 and d["active_days"] == 2
     assert "asha" not in str(d)
+
+
+def test_a_reply_can_be_marked_wrong_and_asking_for_help_costs_nothing():
+    with server() as c:
+        with connect(c) as ws:
+            hello(ws)
+            done = command(ws, "open purchase invoices", {})
+            assert command(ws, "What can I say?")["help"]
+            ws.send_json({"type": "wrong", "ref": "nonsense"})
+            ws.send_json({"type": "wrong", "ref": done["ref"]})
+            assert command(ws, "help me")["help"]           # the messages before it were read
+        n = numbers(c)
+        assert n["totals"]["commands"] == 1 and n["wrong"] == 1
+
+
+def test_only_the_person_who_gave_a_command_can_mark_it():
+    s = Stats(Database())
+    at = s.record("a", "asha", True)
+    s.mark_wrong("a", "ben", at)
+    s.mark_wrong("b", "asha", at)
+    assert s.summary("a", 7)["wrong"] == 0
+    s.mark_wrong("a", "asha", at)
+    assert s.summary("a", 7)["wrong"] == 1

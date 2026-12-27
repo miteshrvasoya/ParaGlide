@@ -71,7 +71,8 @@ class Stats:
     # -- writing ------------------------------------------------------------------
     def record(self, app: str, who: str, ok: bool, reason: str = "", *, path: str = "none",
                voice: bool = False, ms: int | None = None, kind: str = "", target: str = "",
-               text: str | None = None, at: float | None = None) -> None:
+               text: str | None = None, at: float | None = None) -> float | None:
+        """Returns what `mark_wrong` needs to point at this command."""
         if not self.on:
             return
         now = self.clock() if at is None else at
@@ -87,6 +88,21 @@ class Stats:
         said = text[:300] if text and self.text and result == "failed" else None
         row = (now, app, result, reason, path, int(voice), ms, who, kind, target[:80], said)
         self._thread.submit(self._write, row)
+        return now
+
+    def mark_wrong(self, app: str, who: str, at: float) -> None:
+        """The person says this reply wasn't what they meant. Only their own command can be marked."""
+        if self.on:
+            self._thread.submit(self._mark_wrong, app, who, at)
+
+    def _mark_wrong(self, app: str, who: str, at: float) -> None:
+        try:
+            self._open()
+            hashed = hmac.new(self._salt, who.encode(), hashlib.sha256).hexdigest()[:16]
+            with self.db.tx() as db:
+                db.execute("UPDATE commands SET wrong=1 WHERE app=%s AND who=%s AND at=%s", (app, hashed, at))
+        except Exception as e:
+            self.log(f"A 'that was wrong' couldn't be saved ({type(e).__name__}: {e}).")
 
     def _write(self, row: tuple) -> None:
         try:
@@ -166,6 +182,8 @@ class Stats:
             recent = [tuple(r.values()) for r in db.execute(
                 "SELECT at, reason, voice, kind, target, text FROM commands WHERE app = %s AND result = 'failed' "
                 "AND at >= %s AND at <= %s ORDER BY at DESC, id DESC LIMIT 20", (app, start, now))]
+            wrong = db.execute("SELECT count(*) FROM commands WHERE app = %s AND wrong = 1 AND at >= %s AND at <= %s",
+                               (app, start, now)).fetchone()[0]
 
         buckets = [{"at": start + i * step, "worked": 0, "failed": 0, "cancelled": 0}
                    for i in range(24 if days == 1 else days)]
@@ -224,7 +242,7 @@ class Stats:
                      for (k, t), c in sorted(used.items(), key=lambda x: -sum(x[1].values()))[:10]],
             "recent": [dict(zip(("at", "reason", "voice", "kind", "target", "text"), r)) for r in recent],
             "input": {"voice": _totals(inputs[True]), "typed": _totals(inputs[False])},
-            "hours": hours, "weekdays": weekdays,
+            "hours": hours, "weekdays": weekdays, "wrong": wrong,
             # Adoption. People are only counted, never listed.
             "often": [{"label": label, "people": sum(low <= n <= high for n in per_person.values())}
                       for label, low, high in (("1 command", 1, 1), ("2 to 5", 2, 5), ("6 to 20", 6, 20),

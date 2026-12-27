@@ -94,6 +94,9 @@ AUDIO_RATE = 32000                  # bytes per second of 16 kHz, 16-bit sound
 PAGE_LOAD = 15.0                    # seconds a command waits for the next page to connect
 
 
+WHAT_CAN_I_SAY = re.compile(r"(?:help(?: me)?|what (?:can|do) (?:i|you) (?:say|do)(?: here)?)[\s?.!]*", re.I)
+
+
 class Run:
     """A command being carried out. It outlives the page it was given on."""
 
@@ -374,6 +377,9 @@ class Session:
             if self.asked:
                 self.asked = False
                 self.count(False, "misheard", voice=True)
+        elif kind == "wrong":
+            if isinstance(data.get("ref"), (int, float)):
+                self.stats.mark_wrong(self.key, self.who, float(data["ref"]))
         elif kind == "context":
             self.context = protocol.normalize_context(data.get("context"))
         elif kind == "audio_start":
@@ -543,6 +549,10 @@ class Session:
             await self.send({"type": "error", "message": "busy with the last command"})
             return
         self.check_expiry()
+        if WHAT_CAN_I_SAY.fullmatch(text.strip()):     # the page knows; nothing is counted or charged
+            await self.send({"type": "done", "ok": True, "say": "Here's what you can say.",
+                             "path": "none", "help": True})
+            return
         refused = why = None
         if len(text) > MAX_COMMAND:
             refused = "That's too long for one command."
@@ -634,8 +644,8 @@ class Session:
         private = not item or item.get("auto") or self.target_of(tool, args)      # read off their site
         return kind, "" if private else str(item.get("title") or "")
 
-    def count(self, ok: bool, reason: str = "", **details) -> None:
-        self.stats.record(self.key, self.who, ok, reason, **details)
+    def count(self, ok: bool, reason: str = "", **details) -> float | None:
+        return self.stats.record(self.key, self.who, ok, reason, **details)
 
     async def call(self, tool: str, args: dict, confirm: bool,
                    timeout: float | None = None, names: dict | None = None) -> dict:
@@ -707,7 +717,7 @@ class Session:
             timing["server_ms"] = round((time.perf_counter() - t0) * 1000)
             reason = "stopped" if run.stop.is_set() and not out.ok else \
                 "unanswered" if run.unanswered else out.reason
-            self.count(out.ok, reason, path=out.path, voice=run.voice, kind=run.kind,
+            ref = self.count(out.ok, reason, path=out.path, voice=run.voice, kind=run.kind,
                        target=run.target, text=run.text,
                        ms=max(0, round(timing["server_ms"] - run.waited * 1000)) + (stt_ms or 0))
             self.memory.add(run.text, out.say)
@@ -718,7 +728,7 @@ class Session:
                      + (f" (model {timing['model_s']} s in {timing['model_rounds']} round(s))"
                         if timing.get("model_rounds") else "") + said)
             done = {"type": "done", "ok": out.ok, "say": out.say, "path": out.path,
-                    "timing": timing}
+                    "timing": timing, **({"ref": ref} if ref else {})}
         except Exception as e:     # never leave the app waiting
             self.log(f"[{self.id}] command failed: {type(e).__name__}"
                      + (f": {e}" if self.settings.log_speech else ""))

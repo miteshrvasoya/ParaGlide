@@ -89,6 +89,7 @@ export interface Summary {
   weekdays: Outcomes[];              // 7, Monday first
   failing: { kind: string; target: string; failed: number; count: number }[];
   saved: { seconds: number; commands: number; by_hand: Record<string, number> };
+  wrong: number;                     // replies the person said were not what they meant
   often: { label: string; people: number }[];
   returning: number; active_days: number;
 }
