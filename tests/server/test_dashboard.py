@@ -1,4 +1,4 @@
-"""The admin dashboard: honest numbers, one app each, and nothing private stored."""
+"""The customer portal's numbers: honest numbers, one app each, and nothing private stored."""
 
 import sqlite3
 import sys
@@ -28,12 +28,12 @@ def server(llm=None, transcriber=None, stats=None, **settings):
 
 
 def sign_in(c, key=KEY, password="right horse", **kw):
-    return c.post("/admin/api/sign-in", json={"key": key, "password": password}, **kw)
+    return c.post("/portal/api/sign-in", json={"key": key, "password": password}, **kw)
 
 
 def numbers(c, days=7):
     assert sign_in(c).status_code == 200
-    r = c.get(f"/admin/api/summary?days={days}")
+    r = c.get(f"/portal/api/summary?days={days}")
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -261,33 +261,34 @@ def test_nothing_without_signing_in_and_each_admin_sees_one_app():
     stats.record(other, "p", False, "app_error")
     with server(stats=stats, keys={KEY: ["*"], other: ["*"]},
                 admins={KEY: HASH, other: hash_password("other pass", 1000)}) as c:
-        assert c.get("/admin/api/summary").status_code == 401
+        assert c.get("/portal/api/summary").status_code == 401
         assert sign_in(c, password="wrong").status_code == 403
         assert sign_in(c, key="pk_nobody").status_code == 403
         assert sign_in(c, key=other).status_code == 403                 # the other app's password
-        assert c.get("/admin/api/summary").status_code == 401
+        assert c.get("/portal/api/summary").status_code == 401
         n = numbers(c)
         assert n["key"] == KEY and n["totals"]["failed"] == 0 and n["totals"]["worked"] == 1
-        assert c.get("/admin/api/summary?days=7&key=pk_other").json()["key"] == KEY
+        assert c.get("/portal/api/summary?days=7&key=pk_other").json()["key"] == KEY
         old = dict(c.cookies)
-        assert c.post("/admin/api/sign-out").status_code == 200
+        assert c.post("/portal/api/sign-out").status_code == 200
         c.cookies.update(old)
-        assert c.get("/admin/api/summary").status_code == 401           # ended on the server too
+        assert c.get("/portal/api/summary").status_code == 401           # ended on the server too
 
 
 def test_cookie_headers_guessing_and_other_websites():
     with server() as c:
         r = sign_in(c)
         cookie = r.headers["set-cookie"].lower()
-        assert "httponly" in cookie and "samesite=strict" in cookie and "path=/admin" in cookie
+        assert "httponly" in cookie and "samesite=strict" in cookie and "path=/portal" in cookie
         assert "secure" not in cookie
         assert "secure" in sign_in(c, headers={"x-forwarded-proto": "https"}).headers["set-cookie"].lower()
         assert sign_in(c, headers={"origin": "https://evil.example"}).status_code == 403
         page = c.get("/admin")
         assert "script-src 'self'" in page.headers["content-security-policy"]
         assert c.get("/admin/..%2fadmin.py").status_code == 404 and c.get("/admin/admin.py").status_code == 404
+        assert c.post("/admin/api/sign-in", json={"key": KEY, "password": "x"}).status_code in (403, 503)   # not here
         sign_in(c)                                      # without the https-only cookie
-        assert c.get("/admin/api/summary?days=5").status_code == 422
+        assert c.get("/portal/api/summary?days=5").status_code == 422
         assert {sign_in(c, password="wrong").status_code for _ in range(12)} == {403, 429}
     with server(admins={}) as c:
         assert sign_in(c).status_code == 503

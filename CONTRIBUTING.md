@@ -28,7 +28,8 @@ cd sdk/web; npm install; npm run typecheck; npm run build; node ../../connectors
 the extension are built and the whole test suite runs; then the sample command sets must have no
 wrong instant answers. Run the same locally before you push (see "Setting up", then
 `npm ci && npm run build` in each of `sdk/web`, `sdk/react`, `sdk/vue`, `sdk/angular` and
-`examples/frameworks/*`).
+`examples/frameworks/*`). The customer portal in `portal/` is built the same way and its browser
+test (`tests/browser/test_portal.py`) is skipped until `portal/out` exists.
 
 ## Before you send a change
 

@@ -1,7 +1,6 @@
-"""The admin dashboard: how voice commands are doing in one app.
-
-Each app key has its own admin password, and a sign-in only ever sees that key's numbers. The
-server keeps a slow hash of the password, never the password.
+"""The AirHail team's dashboard (/admin): the operator makes apps, keys, allowed addresses and
+limits, and can look at any app's numbers. Customers don't sign in here: they use the customer
+portal (portal.py). The server keeps a slow hash of each password, never the password.
 """
 
 from __future__ import annotations
@@ -112,26 +111,17 @@ class AppChanges(BaseModel):
     monthly_limit: int | None = Field(default=None, ge=0, le=10_000_000)
 
 
-class Confirm(BaseModel):
-    password: str = Field(max_length=200)
 
 
-class MyOrigins(Confirm):
-    origins: list[str] = Field(max_length=50)
-
-
-class Voice(BaseModel):
-    on: bool
+def same_site(request: Request) -> None:
+    """Other websites may not sign anyone in or out."""
+    origin = request.headers.get("origin")
+    if origin and urlsplit(origin).netloc != request.headers.get("host"):
+        raise HTTPException(403, "wrong origin")
 
 
 def add_dashboard(app: FastAPI, settings: Settings, stats: Stats, store: KeyStore | None = None) -> None:
     signed_in = SignIns()
-
-    def who(request: Request) -> str:
-        key = signed_in.key_of(request.cookies.get(COOKIE))
-        if key is None or key not in settings.admins:
-            raise HTTPException(401, "sign in first")
-        return key
 
     def operator(request: Request) -> None:
         if signed_in.key_of(request.cookies.get(COOKIE)) != OPERATOR or not settings.operator or store is None:
@@ -139,12 +129,6 @@ def add_dashboard(app: FastAPI, settings: Settings, stats: Stats, store: KeyStor
 
     def refuse_bad(e: StoreError):
         return HTTPException(422, str(e))
-
-    def same_site(request: Request) -> None:
-        """Other websites may not sign anyone in or out."""
-        origin = request.headers.get("origin")
-        if origin and urlsplit(origin).netloc != request.headers.get("host"):
-            raise HTTPException(403, "wrong origin")
 
     @app.get("/admin", include_in_schema=False)
     def page():
@@ -159,13 +143,13 @@ def add_dashboard(app: FastAPI, settings: Settings, stats: Stats, store: KeyStor
     @app.post("/admin/api/sign-in", include_in_schema=False)
     def sign_in(body: SignIn, request: Request):
         same_site(request)
-        if not settings.admins and not settings.operator:
-            raise HTTPException(503, "no admin has been set up on this server")
+        if not settings.operator:
+            raise HTTPException(503, "no operator has been set up on this server")
         if not signed_in.may_try(request.client.host if request.client else ""):
             raise HTTPException(429, "too many tries")
-        stored = settings.operator if body.key.strip() == OPERATOR else settings.admins.get(body.key.strip())
+        stored = settings.operator if body.key.strip() == OPERATOR else None
         if not password_ok(body.password, stored or NOBODY) or not stored:
-            raise HTTPException(403, "wrong key or password")
+            raise HTTPException(403, "wrong name or password")
         answer = JSONResponse({"ok": True}, headers=HEADERS)
         secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
         answer.set_cookie(COOKIE, signed_in.start(body.key.strip()), max_age=LASTS, path="/admin",
@@ -182,10 +166,8 @@ def add_dashboard(app: FastAPI, settings: Settings, stats: Stats, store: KeyStor
 
     @app.get("/admin/api/me", include_in_schema=False)
     def me(request: Request):
-        key = signed_in.key_of(request.cookies.get(COOKIE))
-        if key is None or not (key == OPERATOR and settings.operator or key in settings.admins):
-            raise HTTPException(401, "sign in first")
-        return JSONResponse({"role": "operator" if key == OPERATOR else "app", "key": key}, headers=HEADERS)
+        operator(request)
+        return JSONResponse({"role": "operator", "key": OPERATOR}, headers=HEADERS)
 
     # -- apps and keys: the operator only ------------------------------------------
     @app.get("/admin/api/apps", include_in_schema=False)
@@ -241,112 +223,11 @@ def add_dashboard(app: FastAPI, settings: Settings, stats: Stats, store: KeyStor
             raise refuse_bad(e) from None
         return JSONResponse({"ok": True}, headers=HEADERS)
 
-    # -- an app's own admin: its setup, its connection check, its voice switch -----------
-    def mine(request: Request) -> tuple[str, dict]:
-        """The signed-in app, and its entry in the store. Apps set in .env are read-only here."""
-        key = who(request)
-        if store is None:
-            raise HTTPException(409, "apps are not managed on this server")
-        try:
-            return key, store.get(key)
-        except StoreError:
-            raise HTTPException(409, "This app's settings are in the server's .env. Ask whoever runs the server to change them.") from None
-
-    def again(request: Request, key: str, password: str) -> None:
-        """Changes that could lock people out or leak a secret need the password again."""
-        if not signed_in.may_try(request.client.host if request.client else ""):
-            raise HTTPException(429, "too many tries")
-        stored = settings.admins.get(key)
-        if not stored or not password_ok(password, stored):
-            raise HTTPException(403, "That password isn't right.")
-
-    def checks(key: str, a: dict) -> list[dict]:
-        """What the customer should look at, in the order they would do it. state: ok, todo, wrong."""
-        h = store.health(key)
-        out = []
-        seen = h["last_ok"]
-        if seen:
-            out.append({"id": "connected", "state": "ok", "title": "A page connected with this key",
-                        "detail": f"Last seen {date_text(seen)}."})
-        else:
-            bad = next((r for r in h["refused"] if r["result"] == "bad_origin"), None)
-            out.append({"id": "connected", "state": "wrong" if bad else "todo", "title": "A page connected with this key",
-                        "detail": (f"A page at {bad['origin'] or 'an unknown address'} tried and was refused: add that address "
-                                   "to the allowed addresses below.") if bad else
-                        "No page has connected in the last 7 days. Add the SDK with your key to a page and open it."})
-        if a["signed"]:
-            token = next((r for r in h["refused"] if r["result"] == "bad_token"), None)
-            out.append({"id": "tokens", "state": "wrong" if token and not seen else "ok" if seen else "todo",
-                        "title": "Your backend signs sign-in tokens correctly",
-                        "detail": (f"A token was refused: {token['detail']}. Check the secret, the app key in `aud` and the expiry."
-                                   if token else "Pages with a valid token connect." if seen
-                                   else "Not tested yet: your backend signs a token for each user and the page passes it as getToken.")})
-        d = h["described"]
-        told = d and (d["screens"] + d["queries"] + d["actions"] + d["tasks"] + d["searches"])
-        out.append({"id": "described", "state": "ok" if told else "todo", "title": "Your app told AirHail what it can do",
-                    "detail": (f"{d['screens']} screens, {d['queries']} questions, {d['actions']} actions, {d['tasks']} tasks, "
-                               f"{d['searches']} searches." if told else
-                               "Nothing is registered yet, so AirHail can only read your menus. Register your main screens and questions.")})
-        out.append({"id": "names", "state": "ok" if d and d["names"] else "todo", "title": "Names are supplied for speech",
-                    "detail": (f"{d['names']} names (customers, products, cities).") if d and d["names"] else
-                    "Give the names people say (customers, products, cities) as `vocabulary`. Words not on the list are checked with the person first."})
-        worked = stats.summary(key, 90)["totals"]["worked"] if stats.on else 0
-        out.append({"id": "worked", "state": "ok" if worked else "todo", "title": "A voice command worked",
-                    "detail": f"{worked:,} commands have worked." if worked else "Say or type a command in your page to try it."})
-        return out
-
-    def date_text(at: float) -> str:
-        ago = time.time() - at
-        return "just now" if ago < 90 else f"{int(ago // 60)} minutes ago" if ago < 3600 else \
-            f"{int(ago // 3600)} hours ago" if ago < 86400 else f"{int(ago // 86400)} days ago"
-
-    @app.get("/admin/api/my/app", include_in_schema=False)
-    def my_app(request: Request):
-        key = who(request)
-        try:
-            a = store.get(key) if store else None
-        except StoreError:
-            a = None
-        base = a or {"key": key, "name": key, "origins": settings.keys.get(key, []), "signed": key in settings.secrets,
-                     "paused": False, "disabled": False, "monthly_limit": 0, "created": None}
-        limit = base["monthly_limit"]
-        return JSONResponse({**base, "source": "dashboard" if a else "env", "used_this_month": stats.month_count(key) if stats.on else None,
-                             "checks": checks(key, base) if store else [], "changes": store.audit(20, key) if a else []},
-                            headers=HEADERS)
-
-    @app.patch("/admin/api/my/origins", include_in_schema=False)
-    def my_origins(body: MyOrigins, request: Request):
-        same_site(request)
-        key, _ = mine(request)
-        again(request, key, body.password)
-        try:
-            return JSONResponse(store.update(key, origins=body.origins, by="customer"), headers=HEADERS)
-        except StoreError as e:
-            raise refuse_bad(e) from None
-
-    @app.post("/admin/api/my/rotate-secret", include_in_schema=False)
-    def my_rotate(body: Confirm, request: Request):
-        same_site(request)
-        key, a = mine(request)
-        if not a["signed"]:
-            raise HTTPException(409, "This app doesn't use sign-in tokens, so it has no secret.")
-        again(request, key, body.password)
-        return JSONResponse({"secret": store.rotate_secret(key, by="customer")}, headers=HEADERS)
-
-    @app.post("/admin/api/my/voice", include_in_schema=False)
-    def my_voice(body: Voice, request: Request):
-        same_site(request)
-        key, _ = mine(request)
-        return JSONResponse(store.set_paused(key, not body.on), headers=HEADERS)
-
     @app.get("/admin/api/summary", include_in_schema=False)
-    def summary(request: Request, days: int = 7, tz: int = 0, app: str = ""):
-        if app:                                    # the operator looking at one app's numbers
-            operator(request)
-            key = app
-        else:
-            key = who(request)
+    def summary(request: Request, app: str, days: int = 7, tz: int = 0):
+        """The operator looking at one app's numbers. Customers use the portal."""
+        operator(request)
         if days not in RANGES or not -14 * 60 <= tz <= 14 * 60:
             raise HTTPException(422, "unknown range")
-        return JSONResponse({"key": key, "signed": key in settings.secrets, "on": stats.on,
-                             **stats.summary(key, days, tz)}, headers=HEADERS)
+        return JSONResponse({"key": app, "signed": app in settings.secrets, "on": stats.on,
+                             **stats.summary(app, days, tz)}, headers=HEADERS)

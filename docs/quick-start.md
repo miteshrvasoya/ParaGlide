@@ -73,7 +73,7 @@ speech set `AIRHAIL_STT=gemini` in `.env`: recordings then go to Google, so tell
 3. Let your backend [sign a token](integration-guide.md#9-sign-in-tokens) for each signed-in user.
 4. Read [what you must take care of](../SECURITY.md#what-the-operator-must-do).
 5. Let a few real users try it, and watch the
-   [admin dashboard](integration-guide.md#admin-dashboard) for commands that fail.
+   [customer portal](integration-guide.md#customer-portal-and-team-dashboard) for commands that fail.
 
 ## If something doesn't work
 

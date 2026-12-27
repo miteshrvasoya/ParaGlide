@@ -1,4 +1,4 @@
-"""What an app's own admin (a customer) can see and do: their setup, a check that the
+"""The customer portal API: what an app's own admin (a customer) can see and do: their setup, a check that the
 integration works, a voice switch, a monthly limit, and changes that need the password again."""
 
 import sqlite3
@@ -17,7 +17,7 @@ from airhail_server.auth import make_token  # noqa: E402
 
 def customer(c, made):
     """A second client signed in as the app's own admin."""
-    r = c.post("/admin/api/sign-in", json={"key": made["key"], "password": made["password"]})
+    r = c.post("/portal/api/sign-in", json={"key": made["key"], "password": made["password"]})
     assert r.status_code == 200
     return c
 
@@ -32,17 +32,17 @@ def app():
 
 
 def checks(c):
-    return {x["id"]: x for x in c.get("/admin/api/my/app").json()["checks"]}
+    return {x["id"]: x for x in c.get("/portal/api/app").json()["checks"]}
 
 
 def test_a_customer_sees_their_own_setup_and_nobody_elses(app):
     c, made = app
-    a = c.get("/admin/api/my/app").json()
+    a = c.get("/portal/api/app").json()
     assert a["key"] == made["key"] and a["name"] == "eVitalRx" and a["origins"] == [SITE]
-    assert a["signed"] and not a["paused"] and a["monthly_limit"] == 0 and a["source"] == "dashboard"
+    assert a["signed"] and not a["paused"] and a["monthly_limit"] == 0 and a["editable"] is True
     assert "secret" not in a and "admin_hash" not in a                      # the secret is shown once, at creation
-    c.post("/admin/api/sign-out")
-    assert c.get("/admin/api/my/app").status_code == 401
+    c.post("/portal/api/sign-out")
+    assert c.get("/portal/api/app").status_code == 401
 
 
 def test_the_connection_check_follows_the_integration_step_by_step(app):
@@ -77,12 +77,12 @@ def test_a_bad_token_is_reported_with_its_reason(app):
 
 def test_the_customer_can_switch_voice_off_and_on(app):
     c, made = app
-    assert c.post("/admin/api/my/voice", json={"on": False}).json()["paused"] is True
+    assert c.post("/portal/api/voice", json={"on": False}).json()["paused"] is True
     assert refused(c, made["key"])                                         # a new connection is turned away
-    assert c.get("/admin/api/my/app").json()["paused"] is True
-    assert c.post("/admin/api/my/voice", json={"on": True}).json()["paused"] is False
+    assert c.get("/portal/api/app").json()["paused"] is True
+    assert c.post("/portal/api/voice", json={"on": True}).json()["paused"] is False
     assert not refused(c, made["key"])
-    log = [x["action"] for x in c.get("/admin/api/my/app").json()["changes"]]
+    log = [x["action"] for x in c.get("/portal/api/app").json()["changes"]]
     assert log[:2] == ["voice resumed", "voice paused"]
 
 
@@ -90,7 +90,7 @@ def test_a_command_in_an_open_session_is_refused_while_paused(app):
     c, made = app
     with connect(c, made["key"]) as ws:
         assert hello(ws, made["secret"], made["key"])["type"] == "ready"
-        c.post("/admin/api/my/voice", json={"on": False})
+        c.post("/portal/api/voice", json={"on": False})
         ws.send_json({"type": "text", "text": "open sales invoices"})
         done = until(ws, "done")[0]
         assert not done["ok"] and "switched off" in done["say"]
@@ -112,50 +112,50 @@ def test_the_monthly_limit_stops_commands_and_the_customer_sees_the_use(app):
         ws.send_json({"type": "text", "text": "open sales invoices"})
         done = until(ws, "done")[0]
         assert not done["ok"] and "all its voice commands for the month" in done["say"]
-    a = c.get("/admin/api/my/app").json()
+    a = c.get("/portal/api/app").json()
     assert a["monthly_limit"] == 2 and a["used_this_month"] >= 2
 
 
 def test_changing_addresses_or_the_secret_needs_the_password_again(app):
     c, made = app
     body = {"origins": [SITE, "https://staging.evitalrx.example"]}
-    assert c.patch("/admin/api/my/origins", json={**body, "password": "wrong"}).status_code == 403
-    assert c.post("/admin/api/my/rotate-secret", json={"password": "wrong"}).status_code == 403
-    r = c.patch("/admin/api/my/origins", json={**body, "password": made["password"]})
+    assert c.patch("/portal/api/origins", json={**body, "password": "wrong"}).status_code == 403
+    assert c.post("/portal/api/rotate-secret", json={"password": "wrong"}).status_code == 403
+    r = c.patch("/portal/api/origins", json={**body, "password": made["password"]})
     assert r.status_code == 200 and "https://staging.evitalrx.example" in r.json()["origins"]
     assert not refused(c, made["key"], "https://staging.evitalrx.example")
     old = made["secret"]
-    new = c.post("/admin/api/my/rotate-secret", json={"password": made["password"]}).json()["secret"]
+    new = c.post("/portal/api/rotate-secret", json={"password": made["password"]}).json()["secret"]
     assert new != old and len(new) >= 32
     assert refused(c, made["key"], secret=old)                             # the old secret stops working at once
-    log = [(x["action"], x["note"]) for x in c.get("/admin/api/my/app").json()["changes"]]
+    log = [(x["action"], x["note"]) for x in c.get("/portal/api/app").json()["changes"]]
     assert ("secret rotated", "by customer") in log and any("by customer" in n for a, n in log if a == "updated")
 
 
 def test_a_bad_address_is_explained_and_nothing_changes(app):
     c, made = app
-    r = c.patch("/admin/api/my/origins", json={"origins": ["*"], "password": made["password"]})
+    r = c.patch("/portal/api/origins", json={"origins": ["*"], "password": made["password"]})
     assert r.status_code == 422 and "bare *" in r.json()["detail"]
-    assert c.get("/admin/api/my/app").json()["origins"] == [SITE]
+    assert c.get("/portal/api/app").json()["origins"] == [SITE]
 
 
 def test_an_app_set_in_env_is_shown_but_can_only_be_changed_there():
     with server() as c:
         from airhail_server.admin import hash_password
         c.app.state.settings.admins[ENV_KEY] = hash_password("env password", rounds=1000)
-        assert c.post("/admin/api/sign-in", json={"key": ENV_KEY, "password": "env password"}).status_code == 200
-        a = c.get("/admin/api/my/app").json()
-        assert a["source"] == "env" and a["changes"] == []
-        for method, url, body in (("post", "/admin/api/my/voice", {"on": False}),
-                                  ("post", "/admin/api/my/rotate-secret", {"password": "env password"}),
-                                  ("patch", "/admin/api/my/origins", {"origins": [SITE], "password": "env password"})):
+        assert c.post("/portal/api/sign-in", json={"key": ENV_KEY, "password": "env password"}).status_code == 200
+        a = c.get("/portal/api/app").json()
+        assert a["editable"] is False and a["changes"] == []
+        for method, url, body in (("post", "/portal/api/voice", {"on": False}),
+                                  ("post", "/portal/api/rotate-secret", {"password": "env password"}),
+                                  ("patch", "/portal/api/origins", {"origins": [SITE], "password": "env password"})):
             r = getattr(c, method)(url, json=body)
             assert r.status_code == 409 and ".env" in r.json()["detail"]
 
 
 def test_changes_from_other_websites_are_refused(app):
     c, made = app
-    r = c.post("/admin/api/my/voice", json={"on": False}, headers={"origin": "https://evil.example"})
+    r = c.post("/portal/api/voice", json={"on": False}, headers={"origin": "https://evil.example"})
     assert r.status_code == 403
 
 
@@ -172,3 +172,39 @@ def test_databases_from_before_get_the_new_columns(tmp_path):
         operator(c)
         old = next(a for a in c.get("/admin/api/apps").json()["apps"] if a["key"] == "pk_old")
         assert old["paused"] is False and old["monthly_limit"] == 0
+
+
+def test_me_names_the_app(app):
+    c, made = app
+    assert c.get("/portal/api/me").json() == {"key": made["key"], "name": "eVitalRx", "editable": True}
+
+
+def test_the_customer_can_change_their_own_password(app):
+    c, made = app
+    assert c.post("/portal/api/password", json={"password": "wrong", "new_password": "a long new password"}).status_code == 403
+    assert c.post("/portal/api/password", json={"password": made["password"], "new_password": "short"}).status_code == 422
+    r = c.post("/portal/api/password", json={"password": made["password"], "new_password": "a long new password"})
+    assert r.status_code == 200
+    assert c.get("/portal/api/app").status_code == 401                          # signed out, to sign in again
+    assert c.post("/portal/api/sign-in", json={"key": made["key"], "password": made["password"]}).status_code == 403
+    assert c.post("/portal/api/sign-in", json={"key": made["key"], "password": "a long new password"}).status_code == 200
+    assert any(x["action"] == "dashboard password changed" for x in c.get("/portal/api/app").json()["changes"])
+
+
+def test_the_numbers_can_be_downloaded_as_a_csv(app):
+    c, made = app
+    c.app.state.stats.record(made["key"], "u1", True, "")
+    c.app.state.stats.summary(made["key"], 1)
+    r = c.get("/portal/api/export.csv?days=7")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/csv")
+    lines = r.text.strip().splitlines()
+    assert lines[0] == "start (UTC),worked,failed,cancelled" and len(lines) == 8
+    assert c.get("/portal/api/export.csv?days=5").status_code == 422
+    c.post("/portal/api/sign-out")
+    assert c.get("/portal/api/export.csv").status_code == 401
+
+
+def test_the_portal_tells_the_page_where_the_voice_server_is(app):
+    c, made = app
+    a = c.get("/portal/api/app").json()
+    assert a["server"].startswith("http") and a["keeps"]["on"] is not None and a["commands_per_minute"] > 0

@@ -3,24 +3,24 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AirHail dashboard</title>
+<title>AirHail team dashboard</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/admin/dashboard.css">
 <script src="/admin/dashboard.js" defer></script>
 </head>
 <body>
 <main id="door" class="door" hidden>
-  <h1>AirHail dashboard</h1>
-  <p>See how voice commands are doing in your app. The person who runs the server signs in as <b>operator</b> to manage apps and keys.</p>
+  <h1>AirHail team dashboard</h1>
+  <p>For the people who run the AirHail server: manage customers' apps, keys and limits. Customers sign in at the <a href="/portal/">customer portal</a>.</p>
   <form id="sign-in">
-    <label for="key">App key, or operator</label>
-    <input id="key" name="username" autocomplete="username" spellcheck="false" placeholder="pk_..." required>
+    <label for="key">Name</label>
+    <input id="key" name="username" autocomplete="username" spellcheck="false" placeholder="operator" required>
     <label for="password">Password</label>
     <input id="password" name="password" type="password" autocomplete="current-password" required>
     <button class="main">Sign in</button>
     <p id="refused" class="refused" role="alert"></p>
   </form>
-  <p class="small">The person who runs the voice server gives you both.</p>
+  
 </main>
 
 <div id="manage" hidden>
@@ -65,34 +65,6 @@
   </header>
   <main>
     <p id="notice" class="notice" hidden></p>
-    <section id="made2" class="card made" aria-live="polite" hidden></section>
-    <div id="setup" class="setup" hidden>
-      <section class="card">
-        <div class="head"><h2>Voice</h2><span class="fill"></span><span id="s-state" class="badge"></span><button id="s-voice" type="button"></button></div>
-        <p id="s-use" class="small"></p>
-        <div id="s-bar" class="meter" role="img" hidden><i id="s-fill"></i></div>
-        <p id="s-voice-note" class="refused" role="alert"></p>
-      </section>
-      <section class="card">
-        <h2>Is it working?</h2>
-        <p class="small">What AirHail has seen from your pages in the last 7 days.</p>
-        <ul id="s-checks" class="checks"></ul>
-      </section>
-      <section class="card">
-        <h2>Your setup</h2>
-        <div id="s-setup" class="stack"></div>
-      </section>
-      <section class="card">
-        <h2>Add it to your app</h2>
-        <div id="s-tabs" class="ranges" role="group" aria-label="Framework"></div>
-        <pre id="s-code" tabindex="0"></pre>
-        <p class="small">Full steps are in the integration guide: screens go in something that is always there, questions and actions in the page that owns the data.</p>
-      </section>
-      <section class="card">
-        <h2>Changes to your setup</h2>
-        <div id="s-changes" class="scroll"></div>
-      </section>
-    </div>
     <div class="filters">
       <div id="ranges" class="ranges" role="group" aria-label="Period">
         <button data-days="1">Today</button>

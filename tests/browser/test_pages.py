@@ -116,7 +116,9 @@ def command(page, model, text, *steps, answer=None):
     model.steps[:] = steps
     before = page.locator("[data-airhail-widget]").count()
     assert before
-    page.evaluate("t => { pg.run(t); }", text)
+    # Wait for the command's own end (pg.run resolves then). Polling for "idle" alone can see the
+    # state before the command has started. A page load wipes the flag: then idle is the signal.
+    page.evaluate("t => { window.__ended = false; pg.run(t).then(() => { window.__ended = true; }); }", text)
     if answer is not None:
         yes_or_no = page.get_by_role("button", name="Yes" if answer else "No", exact=False).first
         yes_or_no.wait_for()
@@ -127,7 +129,8 @@ def command(page, model, text, *steps, answer=None):
     until = time.time() + 12
     while time.time() < until:
         try:
-            if not model.steps and page.evaluate("window.pg && pg.state") == "idle":
+            if not model.steps and page.evaluate(
+                    "window.__ended === true || (window.__ended === undefined && window.pg && pg.state === 'idle')"):
                 break
         except sync_api.Error:
             pass                                 # between two pages

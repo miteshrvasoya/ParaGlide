@@ -40,9 +40,10 @@ Open http://127.0.0.1:8780/demo/. It's **Acme Books**, a sample accounting app w
 made-up data. Press **Ctrl+K** to type, or hold the mic button (or **Ctrl+Shift+Space**)
 to talk. The header counts the clicks voice saved you.
 
-Success rate, speed and failures are on the
-[admin dashboard](docs/integration-guide.md#admin-dashboard) at http://127.0.0.1:8780/admin. The
-server prints its password when it starts.
+Success rate, speed, failures and your setup are in the
+[customer portal](docs/integration-guide.md#customer-portal-and-team-dashboard) at
+http://127.0.0.1:8780/portal/ (build it once: `cd portal; npm ci; npm run build`). The server prints
+its password when it starts. The AirHail team's own dashboard is separate, at `/admin`.
 
 ## Add it to your app
 

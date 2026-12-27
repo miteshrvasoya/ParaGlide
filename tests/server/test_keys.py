@@ -74,16 +74,22 @@ def test_only_the_operator_manages_apps():
         assert c.get("/admin/api/apps").status_code == 200
 
 
-def test_an_app_admin_cannot_manage_apps():
+def test_a_customer_cannot_sign_in_to_the_team_dashboard_nor_the_operator_to_the_portal():
     with server() as c:
         made = make(operator(c))
         c.post("/admin/api/sign-out")
-        assert c.post("/admin/api/sign-in", json={"key": made["key"], "password": made["password"]}).status_code == 200
-        assert c.get("/admin/api/me").json()["role"] == "app"
+        assert c.post("/admin/api/sign-in", json={"key": made["key"], "password": made["password"]}).status_code == 403
         assert c.get("/admin/api/apps").status_code == 401
-        assert c.delete(f"/admin/api/apps/{made['key']}").status_code == 401
-        assert c.get("/admin/api/summary").status_code == 200                  # their own numbers
-        assert c.get(f"/admin/api/summary?app={ENV_KEY}").status_code == 401   # not another's
+        assert c.post("/portal/api/sign-in", json={"key": made["key"], "password": made["password"]}).status_code == 200
+        assert c.get("/portal/api/summary").status_code == 200                   # their own numbers
+        assert c.get("/admin/api/me").status_code == 401                         # the portal cookie is no use here
+        assert c.get("/admin/api/apps").status_code == 401
+        assert c.get(f"/admin/api/summary?app={made['key']}").status_code == 401
+        c.post("/portal/api/sign-out")
+        assert c.post("/portal/api/sign-in", json={"key": "operator", "password": "boss password"}).status_code == 403
+        operator(c)
+        assert c.get("/portal/api/summary").status_code == 401                   # nor the other way
+        assert c.get(f"/admin/api/summary?app={made['key']}").status_code == 200
 
 
 def test_without_an_operator_nobody_can_manage_apps():
@@ -204,8 +210,8 @@ def test_a_reset_password_replaces_the_old_one():
         key = made["key"]
         new = c.post(f"/admin/api/apps/{key}/reset-password").json()["password"]
         c.post("/admin/api/sign-out")
-        assert c.post("/admin/api/sign-in", json={"key": key, "password": made["password"]}).status_code == 403
-        assert c.post("/admin/api/sign-in", json={"key": key, "password": new}).status_code == 200
+        assert c.post("/portal/api/sign-in", json={"key": key, "password": made["password"]}).status_code == 403
+        assert c.post("/portal/api/sign-in", json={"key": key, "password": new}).status_code == 200
 
 
 def test_deleting_an_app_removes_the_key_and_its_dashboard_sign_in():

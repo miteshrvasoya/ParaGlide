@@ -1,0 +1,260 @@
+"""The customer portal's API (/portal/api): what a company that uses AirHail sees and does.
+
+A customer signs in with their app key and dashboard password and only ever reaches their own
+app. The AirHail team's dashboard (admin.py) is a separate place with a separate sign-in: this
+one never accepts the operator, and that one never accepts a customer.
+
+The pages are a Next.js app (/portal, built from the portal/ folder).
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+import re
+import time
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse, Response
+from pydantic import BaseModel, Field
+from starlette.staticfiles import StaticFiles
+
+from .admin import HEADERS, LASTS, NOBODY, OPERATOR, SignIn, SignIns, password_ok, same_site
+from .config import Settings
+from .keystore import KeyStore, StoreError
+from .metrics import RANGES, TEXT_DAYS, Stats
+
+COOKIE = "airhail_portal"
+SITE = Path(__file__).resolve().parents[2] / "portal" / "out"
+# Next.js writes its start-up data into the page, so scripts can't be limited to files only.
+PAGE_HEADERS = {
+    "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+                               "img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; "
+                               "frame-ancestors 'none'; object-src 'none'",
+    "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"}
+
+
+NEXT_DATA = re.compile(r"^(?P<folder>(?:[^/]+/)*)(?P<name>__next\.[^./]+)\.(?P<rest>[^/]+)\.txt$")
+
+
+class Confirm(BaseModel):
+    password: str = Field(max_length=200)
+
+
+class MyOrigins(Confirm):
+    origins: list[str] = Field(max_length=50)
+
+
+class Voice(BaseModel):
+    on: bool
+
+
+class NewPassword(Confirm):
+    new_password: str = Field(max_length=200)
+
+
+class Pages(StaticFiles):
+    """The built portal, with security headers. Pages are never cached, so a new build shows at once."""
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        if response.status_code == 404 and (flat := NEXT_DATA.match(path.replace("\\", "/"))):
+            # Next.js asks for "a/__next.x.a.__PAGE__.txt" but exports "a/__next.x/a/__PAGE__.txt".
+            nested = f"{flat['folder']}{flat['name']}/{flat['rest'].replace('.', '/')}.txt"
+            response = await super().get_response(nested, scope)
+        for k, v in PAGE_HEADERS.items():
+            response.headers[k] = v
+        if path.endswith(".html") or path in ("", "."):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
+
+def add_portal(app: FastAPI, settings: Settings, stats: Stats, store: KeyStore | None = None) -> None:
+    signed_in = SignIns()
+
+    def who(request: Request) -> str:
+        key = signed_in.key_of(request.cookies.get(COOKIE))
+        if key is None or key not in settings.admins:
+            raise HTTPException(401, "sign in first")
+        return key
+
+    def entry(key: str) -> dict | None:
+        """The app in the key store, or None for one set in the server's .env (read-only)."""
+        try:
+            return store.get(key) if store else None
+        except StoreError:
+            return None
+
+    def mine(request: Request) -> tuple[str, dict]:
+        key = who(request)
+        a = entry(key)
+        if a is None:
+            raise HTTPException(409, "This app's settings are in the server's .env. Ask whoever runs the server to change them.")
+        return key, a
+
+    def again(request: Request, key: str, password: str) -> None:
+        """Changes that could lock people out or leak a secret need the password again."""
+        if not signed_in.may_try(request.client.host if request.client else ""):
+            raise HTTPException(429, "too many tries")
+        stored = settings.admins.get(key)
+        if not stored or not password_ok(password, stored):
+            raise HTTPException(403, "That password isn't right.")
+
+    def ago(at: float) -> str:
+        d = time.time() - at
+        return "just now" if d < 90 else f"{int(d // 60)} minutes ago" if d < 3600 else \
+            f"{int(d // 3600)} hours ago" if d < 86400 else f"{int(d // 86400)} days ago"
+
+    def checks(key: str, a: dict) -> list[dict]:
+        """What to look at, in the order a customer would do it. state: ok, todo or wrong."""
+        h = store.health(key) if store else {"last_ok": None, "ok": 0, "refused": [], "described": None}
+        seen, out = h["last_ok"], []
+        if seen:
+            out.append({"id": "connected", "state": "ok", "title": "A page connected with this key",
+                        "detail": f"Last seen {ago(seen)}."})
+        else:
+            bad = next((r for r in h["refused"] if r["result"] == "bad_origin"), None)
+            out.append({"id": "connected", "state": "wrong" if bad else "todo", "title": "A page connected with this key",
+                        "detail": (f"A page at {bad['origin'] or 'an unknown address'} tried and was refused. Add that address "
+                                   "to the allowed addresses in Settings.") if bad else
+                        "No page has connected in the last 7 days. Add the SDK with your key to a page and open it."})
+        if a["signed"]:
+            token = next((r for r in h["refused"] if r["result"] == "bad_token"), None)
+            out.append({"id": "tokens", "state": "wrong" if token and not seen else "ok" if seen else "todo",
+                        "title": "Your backend signs sign-in tokens correctly",
+                        "detail": (f"A token was refused: {token['detail']}. Check the secret, the app key in the aud claim and the expiry."
+                                   if token else "Pages with a valid token connect." if seen
+                                   else "Not tested yet: your backend signs a token for each user and the page passes it as getToken.")})
+        d = h["described"]
+        told = d and (d["screens"] + d["queries"] + d["actions"] + d["tasks"] + d["searches"])
+        out.append({"id": "described", "state": "ok" if told else "todo", "title": "Your app told AirHail what it can do",
+                    "detail": (f"{d['screens']} screens, {d['queries']} questions, {d['actions']} actions, {d['tasks']} tasks, "
+                               f"{d['searches']} searches." if told else
+                               "Nothing is registered yet, so AirHail can only read your menus. Register your main screens and questions.")})
+        out.append({"id": "names", "state": "ok" if d and d["names"] else "todo", "title": "Names are supplied for speech",
+                    "detail": (f"{d['names']} names (customers, products, cities)." if d and d["names"] else
+                               "Give the names people say (customers, products, cities) as vocabulary. "
+                               "Words not on the list are checked with the person first.")})
+        worked = stats.summary(key, 90)["totals"]["worked"] if stats.on else 0
+        out.append({"id": "worked", "state": "ok" if worked else "todo", "title": "A voice command worked",
+                    "detail": f"{worked:,} commands have worked in the last 90 days." if worked else "Say or type a command in your page to try it."})
+        return out
+
+    # -- signing in ------------------------------------------------------------------
+    @app.post("/portal/api/sign-in", include_in_schema=False)
+    def sign_in(body: SignIn, request: Request):
+        same_site(request)
+        if not settings.admins:
+            raise HTTPException(503, "no customer has a portal password on this server yet")
+        if not signed_in.may_try(request.client.host if request.client else ""):
+            raise HTTPException(429, "too many tries")
+        key = body.key.strip()
+        stored = settings.admins.get(key) if key != OPERATOR else None
+        if not password_ok(body.password, stored or NOBODY) or not stored:
+            raise HTTPException(403, "wrong key or password")
+        answer = JSONResponse({"ok": True}, headers=HEADERS)
+        secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
+        answer.set_cookie(COOKIE, signed_in.start(key), max_age=LASTS, path="/portal",
+                          httponly=True, samesite="strict", secure=secure)
+        return answer
+
+    @app.post("/portal/api/sign-out", include_in_schema=False)
+    def sign_out(request: Request):
+        same_site(request)
+        signed_in.end(request.cookies.get(COOKIE))
+        answer = JSONResponse({"ok": True}, headers=HEADERS)
+        answer.delete_cookie(COOKIE, path="/portal")
+        return answer
+
+    @app.get("/portal/api/me", include_in_schema=False)
+    def me(request: Request):
+        key = who(request)
+        a = entry(key)
+        return JSONResponse({"key": key, "name": a["name"] if a else key, "editable": a is not None}, headers=HEADERS)
+
+    # -- the app ---------------------------------------------------------------------
+    @app.get("/portal/api/app", include_in_schema=False)
+    def my_app(request: Request):
+        key = who(request)
+        a = entry(key)
+        base = a or {"key": key, "name": key, "origins": settings.keys.get(key, []), "signed": key in settings.secrets,
+                     "paused": False, "disabled": False, "monthly_limit": 0, "created": None, "changed": None}
+        server = str(request.base_url).rstrip("/")
+        if request.headers.get("x-forwarded-proto") == "https":
+            server = server.replace("http://", "https://", 1)
+        return JSONResponse({
+            **base, "editable": a is not None, "server": server,
+            "used_this_month": stats.month_count(key) if stats.on else None,
+            "checks": checks(key, base), "changes": store.audit(30, key) if a else [],
+            "commands_per_minute": settings.commands_per_minute,
+            "connections_per_user": settings.connections_per_user,
+            "keeps": {"on": stats.on, "days": stats.days, "text": stats.text, "text_days": TEXT_DAYS},
+        }, headers=HEADERS)
+
+    @app.get("/portal/api/summary", include_in_schema=False)
+    def summary(request: Request, days: int = 7, tz: int = 0):
+        key = who(request)
+        if days not in RANGES or not -14 * 60 <= tz <= 14 * 60:
+            raise HTTPException(422, "unknown range")
+        return JSONResponse({"key": key, "signed": key in settings.secrets, "on": stats.on,
+                             "monthly_limit": settings.monthly_limits.get(key, 0),
+                             **stats.summary(key, days, tz)}, headers=HEADERS)
+
+    @app.get("/portal/api/export.csv", include_in_schema=False)
+    def export(request: Request, days: int = 30, tz: int = 0):
+        key = who(request)
+        if days not in RANGES or not -14 * 60 <= tz <= 14 * 60:
+            raise HTTPException(422, "unknown range")
+        d = stats.summary(key, days, tz)
+        out = io.StringIO()
+        w = csv.writer(out)
+        w.writerow(["start (UTC)", "worked", "failed", "cancelled"])
+        for b in d["buckets"]:
+            w.writerow([time.strftime("%Y-%m-%d %H:%M", time.gmtime(b["at"])), b["worked"], b["failed"], b["cancelled"]])
+        return Response(out.getvalue(), media_type="text/csv", headers={
+            **HEADERS, "Content-Disposition": f'attachment; filename="airhail-{key}-{days}d.csv"'})
+
+    # -- changes -----------------------------------------------------------------------
+    @app.patch("/portal/api/origins", include_in_schema=False)
+    def origins(body: MyOrigins, request: Request):
+        same_site(request)
+        key, _ = mine(request)
+        again(request, key, body.password)
+        try:
+            return JSONResponse(store.update(key, origins=body.origins, by="customer"), headers=HEADERS)
+        except StoreError as e:
+            raise HTTPException(422, str(e)) from None
+
+    @app.post("/portal/api/rotate-secret", include_in_schema=False)
+    def rotate(body: Confirm, request: Request):
+        same_site(request)
+        key, a = mine(request)
+        if not a["signed"]:
+            raise HTTPException(409, "This app doesn't use sign-in tokens, so it has no secret.")
+        again(request, key, body.password)
+        return JSONResponse({"secret": store.rotate_secret(key, by="customer")}, headers=HEADERS)
+
+    @app.post("/portal/api/voice", include_in_schema=False)
+    def voice(body: Voice, request: Request):
+        same_site(request)
+        key, _ = mine(request)
+        return JSONResponse(store.set_paused(key, not body.on), headers=HEADERS)
+
+    @app.post("/portal/api/password", include_in_schema=False)
+    def password(body: NewPassword, request: Request):
+        same_site(request)
+        key, _ = mine(request)
+        again(request, key, body.password)
+        try:
+            store.set_password(key, body.new_password)
+        except StoreError as e:
+            raise HTTPException(422, str(e)) from None
+        signed_in.end(request.cookies.get(COOKIE))               # sign in again with the new one
+        answer = JSONResponse({"ok": True}, headers=HEADERS)
+        answer.delete_cookie(COOKIE, path="/portal")
+        return answer
+
+    # -- the pages -----------------------------------------------------------------------
+    if (SITE / "index.html").is_file():
+        app.mount("/portal", Pages(directory=SITE, html=True), name="portal")

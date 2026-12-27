@@ -86,21 +86,6 @@ button.danger { color: var(--failed); border-color: var(--failed); }
 .made { border-color: var(--accent); display: grid; gap: 8px; }
 .made .value { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .made .value code { flex: 1; min-width: 200px; }
-/* a customer's setup */
-.setup { display: grid; gap: 16px; }
-.setup .stack { display: grid; gap: 14px; margin-top: 10px; }
-.setup .value { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.setup code { font: 13px Consolas, monospace; background: var(--hover); padding: 2px 6px; border-radius: 5px; overflow-wrap: anywhere; }
-.setup textarea { width: 100%; max-width: 520px; }
-.setup input[type=password] { max-width: 260px; }
-.meter { height: 8px; border-radius: 4px; background: var(--hover); overflow: hidden; margin-top: 8px; max-width: 420px; }
-.meter i { display: block; height: 100%; background: var(--worked); }
-.meter.near i { background: var(--failed); }
-.checks { list-style: none; display: grid; gap: 10px; margin-top: 12px; }
-.checks li { display: grid; grid-template-columns: 22px 1fr; gap: 8px; }
-.checks .mark { font-weight: 700; }
-.checks .ok .mark { color: var(--worked); } .checks .wrong .mark { color: var(--failed); } .checks .todo .mark { color: var(--soft); }
-pre { margin: 10px 0 0; padding: 12px 14px; background: var(--hover); border-radius: 8px; overflow-x: auto; font: 13px/1.5 Consolas, monospace; }
 @media (max-width: 800px) {
   .tiles { grid-template-columns: 1fr 1fr; } .pair { grid-template-columns: 1fr; }
   header, #board main { padding-left: 14px; padding-right: 14px; }

@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from airhail_core.planner import Planner
 
 from .admin import add_dashboard
+from .portal import add_portal
 from .config import ROOT, Settings
 from .keystore import KeyStore
 from .limits import Limits
@@ -148,6 +149,7 @@ def create_app(settings: Settings | None = None, llm=..., transcriber=..., log=p
                                              settings.stats_text, log)
     store = app.state.store = KeyStore(settings, settings.keys_file)
     add_dashboard(app, settings, stats, store)
+    add_portal(app, settings, stats, store)
     if settings.demo and transcriber is not None and settings.host in ("127.0.0.1", "localhost", "::1"):
         from .voice_check import add_voice_check
         add_voice_check(app, settings, transcriber)

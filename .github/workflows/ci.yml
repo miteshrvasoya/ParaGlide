@@ -28,6 +28,8 @@ jobs:
           done
       - name: Browser extension
         run: node connectors/extension/build.mjs
+      - name: Customer portal (Next.js)
+        run: cd portal && npm ci && npm run typecheck && npm run build
 
   tests:
     runs-on: windows-latest          # the desktop agent and the voice tests are Windows only
@@ -58,6 +60,7 @@ jobs:
           done
           node connectors/extension/build.mjs
           python website/build.py
+          (cd portal && npm ci && npm run build)
       - name: Tests (the browser ones use the Edge and Chrome already on the runner)
         run: python -m pytest -q -p no:cacheprovider
       - name: The sample command sets must have no wrong instant answers

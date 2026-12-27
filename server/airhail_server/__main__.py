@@ -21,12 +21,17 @@ def new_key(name: str) -> int:
     return 0
 
 
+from pathlib import Path
+
+ROOT_PORTAL = Path(__file__).resolve().parents[2] / "portal" / "out"
+
+
 def new_admin(key: str) -> int:
     import secrets
 
     from .admin import hash_password
     password = secrets.token_urlsafe(12)
-    print(f"Dashboard password for {key} (it isn't shown again):\n\n  {password}\n\n"
+    print(f"Customer portal password for {key} (it isn't shown again; sign in at /portal):\n\n  {password}\n\n"
           "Add this to the server's .env and restart it. For several apps, separate them with ;\n\n"
           f"AIRHAIL_SERVER_ADMINS={key}={hash_password(password)}\n")
     return 0
@@ -37,7 +42,7 @@ def new_operator() -> int:
 
     from .admin import hash_password
     password = secrets.token_urlsafe(12)
-    print(f"Operator password (it isn't shown again). Sign in at /admin with the name 'operator':\n\n  {password}\n\n"
+    print(f"Operator password (it isn't shown again). Sign in to the team dashboard at /admin with the name 'operator':\n\n  {password}\n\n"
           "Add this to the server's .env and restart it. The operator makes apps, keys and allowed\n"
           "addresses in the dashboard. It is the most powerful password of the server.\n\n"
           f"AIRHAIL_SERVER_OPERATOR={hash_password(password)}\n")
@@ -104,14 +109,20 @@ def main(argv=None) -> int:
     print(f"AirHail voice server: http://{args.host}:{args.port}  "
           f"(sample app at /demo, SDK at /sdk/airhail.js)")
     if password:
-        print(f"Admin dashboard: http://{args.host}:{args.port}/admin\n"
+        print(f"Customer portal: http://{args.host}:{args.port}/portal/\n"
               f"  app key {dev}, password {password} (new at each start)", flush=True)
         if operator_password:
-            print(f"  apps and keys: name operator, password {operator_password}", flush=True)
-    elif settings.admins or settings.operator:
-        print(f"Admin dashboard: http://{args.host}:{args.port}/admin")
+            print(f"Team dashboard (apps and keys): http://{args.host}:{args.port}/admin\n"
+                  f"  name operator, password {operator_password}", flush=True)
+    else:
+        if settings.admins:
+            print(f"Customer portal: http://{args.host}:{args.port}/portal/")
+        if settings.operator:
+            print(f"Team dashboard: http://{args.host}:{args.port}/admin")
     if operator_password and not password:
-        print(f"  apps and keys: name operator, password {operator_password} (new at each start)", flush=True)
+        print(f"  operator password {operator_password} (new at each start)", flush=True)
+    if (settings.admins or password) and not (ROOT_PORTAL / "index.html").is_file():
+        print("  (the portal isn't built: cd portal; npm ci; npm run build)", flush=True)
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning",
                 ws_max_size=settings.max_message_kb * 1024)
     return 0

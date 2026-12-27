@@ -249,7 +249,7 @@ minutes using only the docs, in plain HTML and in React.
 - `docker compose up` for the server, with CPU and GPU versions.
 - **Private mode:** local speech and a local language model, tested with outside network blocked.
 - Storage for apps, keys, settings and usage: SQLite by default, Postgres for larger setups.
-- An admin dashboard. **Done early:** usage, speed and failures for each app, at `/admin`.
+- An admin dashboard. **Done early:** usage, speed and failures for each app. Now split: customers use the portal at `/portal` (Next.js), the AirHail team uses `/admin`.
   Still to do: managing keys and origins there. What users
   said is stored only if the organization turns it on, with a time limit.
 - Health checks, metrics, and several servers behind a load balancer.

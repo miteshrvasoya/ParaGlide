@@ -320,11 +320,27 @@ the server, so it is stored as it is: protect that file like `.env`. Dashboard p
 as hashes. App admins still sign in with their app key and see only their own numbers. Only the operator
 can manage apps.
 
-### Admin dashboard
+### Customer portal and team dashboard
 
-The voice server has a dashboard at `/admin` for the admin of each app: success rate, commands
-per day, speed, why commands failed, and what people use most. Each app key has its own password,
-and a sign-in only shows that app.
+There are two separate places, with separate sign-ins, and neither accepts the other's passwords.
+
+**The customer portal (`/portal`)** is for the companies that use AirHail. A Next.js + React site
+(source in `portal/`) on top of the voice server's `/portal/api`. A customer signs in with their app
+key and password and sees only their own app: an overview, usage (with CSV download), failures and
+their reasons, setup with copy-ready code for script tag, React, Next.js, Angular and Vue and for
+signing tokens in Node, Python, Java and C#, a live "is it working?" check, settings (voice on/off,
+allowed addresses, signing secret, password), the change log, and help. Changes to addresses, the
+secret and the password ask for the password again and are logged.
+
+```powershell
+cd portal; npm ci; npm run build     # once; the voice server then serves it at /portal/
+cd portal; npm run dev               # development on :3100, forwarding /portal/api to the server
+```
+
+**The team dashboard (`/admin`)** is for the people who run AirHail: the operator makes apps, keys,
+allowed addresses and monthly limits, can turn an app off, and can look at any app's numbers.
+
+Each app key has its own password, and a sign-in only shows that app.
 
 ```powershell
 python -m airhail_server --new-admin pk_app1      # prints a password, and a line for .env

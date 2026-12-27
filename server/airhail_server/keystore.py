@@ -258,6 +258,18 @@ class KeyStore:
             self._apply(self._row(key))
         return password
 
+    def set_password(self, key: str, password: str, by: str = "customer") -> None:
+        """The app's own admin chooses a new dashboard password."""
+        if len(password) < 10 or len(password) > 200:
+            raise StoreError("A password needs at least 10 characters.")
+        with self._lock:
+            self._row(key)
+            self._db.execute("UPDATE apps SET admin_hash=?, changed=? WHERE key=?",
+                             (hash_password(password), time.time(), key))
+            self._log("dashboard password changed", key, f"by {by}")
+            self._db.commit()
+            self._apply(self._row(key))
+
     def delete(self, key: str) -> None:
         with self._lock:
             r = self._row(key)
