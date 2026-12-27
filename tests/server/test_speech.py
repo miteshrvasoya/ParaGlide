@@ -340,3 +340,39 @@ def test_the_detector_keeps_no_state_between_people():
     a, b = SpeechDetector(), SpeechDetector()
     a(np.ones(512, np.float32) * 0.5)
     assert not np.any(b._h) and not np.any(b._before)
+
+
+# -- a name nobody mentioned is asked about, not used ------------------------------
+def test_tidy_joins_a_number_and_its_unit():
+    from airhail_core.hearing import tidy
+    assert tidy("stock of paracetamol 500 mg") == "stock of paracetamol 500mg"
+    assert tidy("take 5 ml or 10 gm, 3 mgs") == "take 5ml or 10gm, 3 mgs"
+    assert tidy("room 5 gold") == "room 5 gold"
+
+
+def unknown(text, names=NAMES, **extra):
+    from airhail_core.hearing import unknown_values
+    m = protocol.normalize_manifest({**MANIFEST, "vocabulary": names, **extra})
+    return unknown_values(text, m, names_of(m), None)
+
+
+def test_a_name_the_app_never_mentioned_is_unknown():
+    assert unknown("show sales invoices for Voices") == ["Voices"]
+    assert unknown("show sales invoices for Ravi") == []                 # part of Ravi Sharma
+    assert unknown("show sales invoices for Apex Traders") == []
+    assert unknown("show sales invoices for 1042") == []                  # numbers can't be listed
+    assert unknown("open purchase invoices") == []                  # no name at all
+    assert unknown("show sales invoices for Voices", names=[]) == []      # the app listed nothing: nothing to compare
+
+
+def test_a_new_name_in_a_spoken_command_is_asked_about_and_a_typed_one_is_not():
+    hello = {**HELLO, "manifest": {**MANIFEST, "vocabulary": NAMES}}
+    for asks, kind in ((True, "unsure"), (False, "heard")):
+        with server(transcriber=Listener("show sales invoices for Voices", -0.05)) as c, connect(c) as ws:
+            ws.send_json({**hello, "asks": asks})
+            until(ws, "ready")
+            assert speak(ws, kind)["text"] == "show sales invoices for Voices"
+    with server(transcriber=Listener("show sales invoices for Ravi Sharma", -0.05)) as c, connect(c) as ws:
+        ws.send_json({**hello, "asks": True})
+        until(ws, "ready")
+        assert speak(ws, "heard")["text"] == "show sales invoices for Ravi Sharma"      # known: no question

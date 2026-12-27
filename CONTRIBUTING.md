@@ -21,6 +21,15 @@ cd sdk/web; npm install; npm run typecheck; npm run build; node ../../connectors
 `tests/browser` needs Playwright, Edge or Chrome, and a built `examples/react-app`.
 `tests/desktop` needs Windows and `requirements.txt`.
 
+## What CI checks
+
+`.github/workflows/ci.yml` runs on every push and pull request: the four SDK packages
+(`sdk/web`, `react`, `vue`, `angular`) must type-check and build; then, on Windows, the samples and
+the extension are built and the whole test suite runs; then the sample command sets must have no
+wrong instant answers. Run the same locally before you push (see "Setting up", then
+`npm ci && npm run build` in each of `sdk/web`, `sdk/react`, `sdk/vue`, `sdk/angular` and
+`examples/frameworks/*`).
+
 ## Before you send a change
 
 * All tests pass, and new behaviour has a test.

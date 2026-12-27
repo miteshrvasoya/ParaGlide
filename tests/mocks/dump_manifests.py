@@ -50,7 +50,8 @@ def live_manifests() -> dict:
             page.wait_for_function("window.pg && pg.state === 'idle'")
             m = page.evaluate("pg.manifest()")
             assert not errors, errors
-            m.pop("vocabulary", None)
+            names = m.pop("vocabulary", None) or []
+            (HERE / f"{name}.vocabulary.json").write_text(json.dumps(names, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
             out[name] = m
             page.close()
         browser.close()
