@@ -25,7 +25,7 @@ export async function api<T = unknown>(method: string, path: string, body?: unkn
     try {
       const d = (await r.json()).detail;
       if (typeof d === "string" && d) detail = d;
-      else if (Array.isArray(d) && d[0]?.msg) detail = String(d[0].msg);
+      else if (Array.isArray(d) && d[0]?.msg) detail = `${d[0].loc?.at(-1) ?? "Request"}: ${d[0].msg}`;   // which field
     } catch { /* not JSON */ }
     throw new ApiError(r.status, r.status === 429 ? "Too many tries. Wait a minute and try again." : detail);
   }
@@ -84,7 +84,7 @@ export interface Summary {
   recent: { at: number; reason: string; voice: number; kind: string; target: string; text: string | null }[];
 }
 
-export interface PublicConfig { signup: boolean; free_limit: number; may_skip_tokens: boolean }
+export interface PublicConfig { signup: boolean; free_limit: number; may_skip_tokens: boolean; kinds?: Kind[] }
 export interface MadeAccount { key: string; name: string; secret: string; signed: boolean; free_limit: number; kind: Kind }
 
 /** "app.acme.com" → "https://app.acme.com"; a pasted address with a path keeps just the site. */

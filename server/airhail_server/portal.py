@@ -170,6 +170,7 @@ def add_portal(app: FastAPI, settings: Settings, stats: Stats, store: KeyStore |
     @app.get("/portal/api/config", include_in_schema=False)
     def config():
         return JSONResponse({"signup": bool(settings.signup and store), "free_limit": settings.free_limit,
+                             "kinds": ["business", "personal"],     # so a newer page can tell an older server
                              "may_skip_tokens": settings.host in ("127.0.0.1", "localhost", "::1") or settings.allow_unsigned},
                             headers=HEADERS)
 

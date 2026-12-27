@@ -73,6 +73,8 @@ export function SignUp({ kind }: { kind: Kind }) {
     );
   }
 
+  const outdated = !!config && !config.kinds?.includes(kind);
+
   if (loaded && config && !config.signup) {
     return (
       <AuthLayout kind={kind}>
@@ -91,6 +93,7 @@ export function SignUp({ kind }: { kind: Kind }) {
         <p className="step">{personal ? "Customer" : "Business · step 1 of 2"}</p>
         <h1>Create your account</h1>
         <p className="soft">{personal ? "Use your voice on the websites you choose." : "Start using voice control in your app today."} {config && config.free_limit > 0 && `Free: ${number(config.free_limit)} commands a month.`}</p>
+        {outdated && <p className="banner bad" role="alert">The AirHail server is older than this page. Restart it, then reload.</p>}
         <form className="stack" onSubmit={submit}>
           <div className={personal ? "" : "two"}>
             <div className="field">
@@ -129,7 +132,7 @@ export function SignUp({ kind }: { kind: Kind }) {
             <label className="check"><input type="checkbox" checked={signed} onChange={(e) => setSigned(e.target.checked)} />
               My backend will sign in users with a token (recommended; needed for a live app)</label>
           )}
-          <button className="primary big" disabled={busy}>{busy ? "Creating your account…" : "Create account"}</button>
+          <button className="primary big" disabled={busy || outdated}>{busy ? "Creating your account…" : "Create account"}</button>
           <p className="error" role="alert">{error}</p>
         </form>
         <p className="auth-switch">Already have an account? <Link href={`/login/${kind}`}>Sign in</Link></p>
