@@ -12,6 +12,9 @@ export default {
   poweredByHeader: false,
   images: { unoptimized: true },
   ...(dev
-    ? { async rewrites() { return [{ source: "/api/:path*", destination: `${server}/portal/api/:path*` }]; } }
+    ? { skipTrailingSlashRedirect: true,       // so POST /portal/api/sign-in isn't redirected to .../sign-in/
+        allowedDevOrigins: ["127.0.0.1", "localhost"],     // hot reload works whichever address you open
+        async redirects() { return [{ source: "/", destination: "/portal/", basePath: false, permanent: false }]; },
+        async rewrites() { return [{ source: "/api/:path*", destination: `${server}/portal/api/:path*` }]; } }
     : { output: "export" }),
 };

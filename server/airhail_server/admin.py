@@ -116,7 +116,10 @@ class AppChanges(BaseModel):
 def same_site(request: Request) -> None:
     """Other websites may not sign anyone in or out."""
     origin = request.headers.get("origin")
-    if origin and urlsplit(origin).netloc != request.headers.get("host"):
+    # Behind a proxy (such as `npm run dev` in portal/) the page's address arrives as X-Forwarded-Host.
+    # A website can't make a visitor's browser send that header, so it can't be used to get past this.
+    hosts = {request.headers.get("host"), request.headers.get("x-forwarded-host")}
+    if origin and urlsplit(origin).netloc not in hosts:
         raise HTTPException(403, "wrong origin")
 
 
