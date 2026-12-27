@@ -29,6 +29,12 @@ python_packages() {
   .venv/bin/python -m pip install -q -e ".[server]" pytest httpx playwright
 }
 
+# Playwright's own Node needs this library, which small images leave out.
+libraries() {
+  ldconfig -p | grep -q 'libatomic\.so\.1' && return 0
+  $SUDO apt-get install -y -q libatomic1 || { $SUDO apt-get update -q && $SUDO apt-get install -y -q libatomic1; }
+}
+
 # npm ci and build, skipped when the sources have not changed since the last time.
 node_package() {
   local dir=$1 sum
@@ -48,6 +54,7 @@ chrome() {
 }
 
 step database database
+step libraries libraries
 step python python_packages
 for dir in sdk/web sdk/react sdk/vue sdk/angular examples/react-app \
            examples/frameworks/react examples/frameworks/vue examples/frameworks/angular portal; do
@@ -57,7 +64,7 @@ step extension node connectors/extension/build.mjs
 step chrome chrome
 # The builds are committed; rebuilding on another system shouldn't leave the tree dirty. Only when
 # nothing had been changed before, so work in progress is never thrown away.
-[ -n "$was_clean" ] && git checkout -q -- 'sdk/*/dist' connectors/extension/dist 2>>"$LOG"
+[ -n "$was_clean" ] && git checkout -q -- ':(glob)sdk/*/dist/**' ':(glob)examples/**/dist/**' connectors/extension/dist 2>>"$LOG"
 
 # What this prints is shown to Claude at the start of the session.
 if [ -n "$failed" ]; then echo "AirHail cloud setup had problems in:$failed see $LOG"
