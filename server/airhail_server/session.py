@@ -45,7 +45,7 @@ from datetime import date
 from fastapi import WebSocket, WebSocketDisconnect
 
 from airhail_core import protocol
-from airhail_core.hearing import common_words, fix_names, names_of
+from airhail_core.hearing import common_words, fix_names, names_of, tidy, unknown_values
 from airhail_core import words as lang
 from airhail_core.planner import Outcome, Planner
 from airhail_core.stt import wake_matcher
@@ -464,7 +464,10 @@ class Session:
         ask = self.can_ask and not wake
         if certain or ask:                  # nobody to ask: leave a likely name as it was heard
             text = named
-        if ask and (not certain or sure is not None and sure < UNSURE):
+        text = tidy(str(text))
+        # A name the app never mentioned would become a filter unchecked: ask first.
+        odd = ask and bool(unknown_values(str(text), self.manifest, self.names, self.today))
+        if ask and (not certain or odd or sure is not None and sure < UNSURE):
             self.asked = True
             await self.send({"type": "unsure", "text": text})     # comes back as text if it's right
             return

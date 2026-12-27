@@ -5,6 +5,8 @@ from __future__ import annotations
 import difflib
 import re
 
+from datetime import date
+
 from .words import WORD
 
 # How alike two names must sound. In between, it could also be someone the app didn't tell us
@@ -107,3 +109,34 @@ def names_of(manifest: dict) -> list[str]:
     choices = [str(c) for item in items for spec in item["params"].values() for c in spec.get("enum") or []]
     titles = [item["title"] for item in items if len(WORD.findall(item["title"])) > 1]
     return list(dict.fromkeys([*(manifest.get("vocabulary") or []), *choices, *titles]))
+
+
+UNITS = re.compile(r"(\d)\s+(mg|mcg|ml|gm|kg|iu|g)\b", re.IGNORECASE)
+
+
+def tidy(text: str) -> str:
+    """How people write what was said: "500 mg" is "500mg" in a medicine's name."""
+    return UNITS.sub(r"\1\2", text or "")
+
+
+def unknown_values(text: str, manifest: dict, names: list[str], today: date | None = None) -> list[str]:
+    """Names in a command that the app never told us about: "customers in Pune" when only
+    customers were listed, or "sales in voices" for "sales invoices". A misheard word that
+    isn't corrected would be used as a filter without anyone noticing, so the person is asked.
+
+    Only for apps that gave a list of names (`vocabulary`; otherwise nothing is known to be unknown), and
+    not for numbers, which can't be listed ("invoice 1042")."""
+    if not manifest.get("vocabulary"):         # the titles and choices alone say nothing about people
+        return []
+    from . import intents
+    found = intents.match(text, manifest, today)
+    if not found:
+        return []
+    if found.kind == "search":
+        values = [str(found.params.get("query", ""))]
+    else:
+        spec = found.target.get("params", {})
+        values = [str(v) for k, v in found.params.items() if spec.get(k, {}).get("type") == "string"]
+    known = {w.lower() for name in names for w in WORD.findall(name)}
+    return [v for v in values if v and not any(c.isdigit() for c in v)
+            and not all(w.lower() in known for w in WORD.findall(v))]
