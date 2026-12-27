@@ -332,6 +332,14 @@ signing tokens in Node, Python, Java and C#, a live "is it working?" check, sett
 allowed addresses, signing secret, password), the change log, and help. Changes to addresses, the
 secret and the password ask for the password again and are logged.
 
+**Customers can sign up themselves** at `/portal/signup/`: name, company, work email, the address of
+their app and a password. They get an app key and a signing secret (shown once), are signed in, and
+land on a "Get started" checklist. They sign in later with their email. An account made this way is
+on the free plan (`AIRHAIL_FREE_LIMIT` commands a month, default 500; `0` = no limit), the operator
+can raise it, and 50 app slots are kept free for the operator. Sign-ups from one address are limited
+to 5, then one every 15 minutes. Turn sign-up off with `AIRHAIL_SIGNUP=0`; then only the operator
+makes accounts. There is no email verification or "forgot password" yet (they need an email service).
+
 ```powershell
 cd portal; npm ci; npm run build     # once; the voice server then serves it at /portal/
 cd portal; npm run dev               # development on :3100, forwarding /portal/api to the server

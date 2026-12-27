@@ -7,6 +7,9 @@ export const times = (n: number, one: string, many = one + "s") => `${number(n)}
 export const when = (at: number, how: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) =>
   new Date(at * 1000).toLocaleString(undefined, how);
 export const day = (at: number) => when(at, { weekday: "short", day: "numeric", month: "short" });
+export const planName = (a: { plan: string; monthly_limit: number }) =>
+  a.plan === "free" ? "Free plan" : a.monthly_limit ? `${number(a.monthly_limit)} commands a month` : "Custom plan";
+export const initials = (name: string) => (name.trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join("") || "?").toUpperCase();
 export const tz = () => -new Date().getTimezoneOffset();
 
 /** "▲ 3 points, better" for two success rates, or "▲ 12%" for two counts. */

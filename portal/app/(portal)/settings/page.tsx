@@ -4,7 +4,7 @@ import { usePortal } from "@/components/data";
 import { NewSecret } from "@/components/Secret";
 import { Badge, Card, Confirmed } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
-import { number, times, when } from "@/lib/format";
+import { number, planName, times, when } from "@/lib/format";
 import { useRouter } from "next/navigation";
 
 export default function Settings() {
@@ -36,6 +36,14 @@ export default function Settings() {
         <p className="soft">Switch voice on or off, choose where it may run, and look after your secret and password.</p>
       </header>
       {locked && <p className="banner">{lockedWhy}</p>}
+
+      <Card title="Account">
+        <ul className="facts">
+          <li>Name: <b>{app.owner || "–"}</b></li>
+          <li>Email: <b>{app.email || "–"}</b></li>
+          <li>App: <b>{app.name}</b> <code>{app.key}</code></li>
+        </ul>
+      </Card>
 
       <Card title="Voice" aside={<Badge tone={app.paused ? "off" : "on"}>{app.paused ? "voice is off" : "voice is on"}</Badge>}>
         <div className="stack">
@@ -82,13 +90,13 @@ export default function Settings() {
         ) : <p className="small">This app doesn't use sign-in tokens, so it has no secret.</p>}
       </Card>
 
-      <Card title="Your plan">
+      <Card title="Your plan" aside={<Badge>{planName(app)}</Badge>}>
         <ul className="facts">
           <li>Monthly commands: <b>{app.monthly_limit ? number(app.monthly_limit) : "no limit"}</b>{app.used_this_month !== null && ` (${number(app.used_this_month)} used this month)`}</li>
           <li>Commands per person: <b>{number(app.commands_per_minute)} a minute</b></li>
           <li>Open pages per person: up to <b>{number(app.connections_per_user)}</b></li>
         </ul>
-        <p className="small" style={{ marginTop: 10 }}>Your AirHail contact changes these.</p>
+        <p className="small" style={{ marginTop: 10 }}>{app.plan === "free" ? "Need more commands? Ask your AirHail contact to upgrade you." : "Your AirHail contact changes these."}</p>
       </Card>
 
       <Card title="Portal password">

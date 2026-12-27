@@ -176,7 +176,7 @@ def test_databases_from_before_get_the_new_columns(tmp_path):
 
 def test_me_names_the_app(app):
     c, made = app
-    assert c.get("/portal/api/me").json() == {"key": made["key"], "name": "eVitalRx", "editable": True}
+    assert c.get("/portal/api/me").json() == {"key": made["key"], "name": "eVitalRx", "editable": True, "email": "", "owner": ""}
 
 
 def test_the_customer_can_change_their_own_password(app):

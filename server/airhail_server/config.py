@@ -59,6 +59,8 @@ class Settings:
     # Kept in step with the apps made in the dashboard (keystore.py): apps whose own admin switched
     # voice off, and the most commands an app may give in a calendar month (0 or missing = no limit).
     paused: set[str] = field(default_factory=set)
+    signup: bool = True                 # companies may make their own account in the customer portal
+    free_limit: int = 500               # commands a month for an account made that way (0 = no limit)
     monthly_limits: dict[str, int] = field(default_factory=dict)
     keys_file: str = ":memory:"         # apps made in the dashboard; from_env() sets a real file
     stats_days: float = 90              # how long its numbers are kept; 0 = keep none
@@ -84,6 +86,8 @@ class Settings:
         s.log_speech = os.environ.get("AIRHAIL_LOG_SPEECH", "") == "1"
         s.admins = parse_secrets(os.environ.get("AIRHAIL_SERVER_ADMINS", ""))
         s.operator = os.environ.get("AIRHAIL_SERVER_OPERATOR", "").strip()
+        s.signup = os.environ.get("AIRHAIL_SIGNUP", "1") != "0"
+        s.free_limit = int(os.environ.get("AIRHAIL_FREE_LIMIT") or s.free_limit)
         s.keys_file = os.environ.get("AIRHAIL_KEYS_FILE") or str(ROOT / "data" / "keys.db")
         s.stats_days = float(os.environ.get("AIRHAIL_STATS_DAYS") or s.stats_days)
         s.stats_file = os.environ.get("AIRHAIL_STATS_FILE") or str(ROOT / "data" / "stats.db")

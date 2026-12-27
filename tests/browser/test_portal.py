@@ -57,6 +57,11 @@ def sign_in(page, url, key, password):
     page.click("button.primary")
 
 
+def sign_out(page):
+    page.locator("summary[aria-label='Account menu']").click()
+    page.get_by_role("button", name="Sign out").click()
+
+
 def go(page, name):
     page.locator("nav.nav").get_by_role("link", name=name).click()
 
@@ -82,7 +87,7 @@ def test_the_whole_portal(portal):
     page.fill("#password", password)
     page.click("button.primary")
     expect(page.get_by_role("heading", name="Hello, eVitalRx")).to_be_visible()
-    expect(page.locator(".top .badge")).to_have_text("voice is on")
+    expect(page.locator(".top .badge.on, .top .badge.off")).to_have_text("voice is on")
 
     # Something has happened in the app: a page connected, and some commands.
     store, stats = web.state.store, web.state.stats
@@ -130,9 +135,9 @@ def test_the_whole_portal(portal):
     go(page, "Settings")
     page.get_by_role("button", name="Switch voice off…").click()
     page.get_by_role("button", name="Yes, switch voice off for everyone").click()
-    expect(page.locator(".top .badge")).to_have_text("voice is off")
+    expect(page.locator(".top .badge.on, .top .badge.off")).to_have_text("voice is off")
     page.get_by_role("button", name="Switch voice on").click()
-    expect(page.locator(".top .badge")).to_have_text("voice is on")
+    expect(page.locator(".top .badge.on, .top .badge.off")).to_have_text("voice is on")
 
     page.fill("#origins", "https://app.evitalrx.example\nhttps://staging.evitalrx.example")
     form = page.locator("form").filter(has=page.locator("#origins"))
@@ -177,7 +182,7 @@ def test_the_whole_portal(portal):
     expect(page.get_by_role("heading", name="Hello, eVitalRx")).to_be_visible()
 
     # Sign out ends it, and the pages need a sign-in again.
-    page.get_by_role("button", name="Sign out").click()
+    sign_out(page)
     expect(page).to_have_url(url + "/portal/login/")
     page.goto(url + "/portal/usage/")
     expect(page).to_have_url(url + "/portal/login/")
@@ -199,3 +204,78 @@ def test_the_team_dashboard_is_a_separate_place(portal):
     page.click("#sign-in .main")
     expect(page.get_by_role("heading", name="Apps and keys")).to_be_visible()
     assert page.request.get(url + "/portal/api/app").status == 401  # the operator's sign-in is no use in the portal
+
+
+def test_a_company_signs_up_and_starts_using_airhail(portal):
+    url, web = portal["url"], portal["app"]
+    page = portal["browser"].new_context().new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.set_default_timeout(8000)
+
+    # From the sign-in page to the sign-up page.
+    page.goto(url + "/portal/login/")
+    page.get_by_role("link", name="Create an account").click()
+    expect(page.get_by_role("heading", name="Create your account")).to_be_visible()
+    expect(page.get_by_text("Free: 500 commands a month")).to_be_visible()
+
+    # A website typed loosely is tidied into an address; a weak password can't be sent.
+    page.fill("#owner", "Priya Shah")
+    page.fill("#company", "Acme Billing")
+    page.fill("#email", "priya@acme.example")
+    page.fill("#site", "app.acme.example/invoices")
+    expect(page.locator("code", has_text="https://app.acme.example").first).to_be_visible()
+    page.fill("#new-password", "short")
+    page.get_by_role("button", name="Create account").click()
+    expect(page.get_by_role("heading", name="Create your account")).to_be_visible()      # the browser refused it
+    page.fill("#new-password", "a good long password")
+    expect(page.locator(".strength")).to_be_visible()
+    page.get_by_role("button", name="Create account").click()
+
+    # Step 2: the key and the secret, once. Can't go on before saying it is saved.
+    expect(page.get_by_role("heading", name="Your account is ready")).to_be_visible()
+    key = page.locator(".value-line code").nth(0).inner_text()
+    secret = page.locator(".value-line code").nth(1).inner_text()
+    assert key.startswith("pk_acme_billing_") and secret.startswith("sk_")
+    expect(page.get_by_role("button", name="Continue to setup")).to_be_disabled()
+    page.get_by_label("I have saved my secret").check()
+    page.get_by_role("button", name="Continue to setup").click()
+
+    # In the portal, new: a welcome card, their plan, their name.
+    expect(page.get_by_role("heading", name="Setup & connection")).to_be_visible()
+    expect(page.locator(".top .badge", has_text="Free plan")).to_be_visible()
+    expect(page.locator(".checks li.todo")).to_have_count(5)
+    page.locator("nav.nav").get_by_role("link", name="Overview").click()
+    expect(page.get_by_role("heading", name="Get started")).to_be_visible()
+    page.locator("summary[aria-label='Account menu']").click()
+    expect(page.locator(".pop")).to_contain_text("priya@acme.example")
+    page.locator(".pop").get_by_role("link", name="Settings").click()
+    expect(page.locator(".card", has_text="Account")).to_contain_text("Priya Shah")
+    assert web.state.settings.monthly_limits[key] == 500
+
+    # Their app connects and the welcome card moves on.
+    store = web.state.store
+    store.record_seen(key, "ok", "https://app.acme.example")
+    store.record_described(key, "https://app.acme.example", {"screens": [{}], "queries": [], "actions": [], "tasks": [], "search": [], "vocabulary": ["Asha"]})
+    page.locator("nav.nav").get_by_role("link", name="Overview").click()
+    expect(page.locator(".welcome li.ok")).to_have_count(4, timeout=12000)
+
+    # Sign out, and in again with the email.
+    sign_out(page)
+    expect(page).to_have_url(url + "/portal/login/")
+    page.fill("#key", "priya@acme.example")
+    page.fill("#password", "a good long password")
+    page.get_by_role("button", name="Sign in").click()
+    expect(page.get_by_role("heading", name="Hello, Acme Billing")).to_be_visible()
+
+    # The same email can't sign up again.
+    sign_out(page)
+    page.goto(url + "/portal/signup/")
+    page.fill("#owner", "Someone Else")
+    page.fill("#company", "Other")
+    page.fill("#email", "priya@acme.example")
+    page.fill("#site", "other.example")
+    page.fill("#new-password", "another long password")
+    page.get_by_role("button", name="Create account").click()
+    expect(page.get_by_role("alert").filter(has_text="already exists")).to_be_visible()
+    assert not errors, errors

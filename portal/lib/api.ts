@@ -45,6 +45,9 @@ export interface AppInfo {
   paused: boolean;
   disabled: boolean;
   monthly_limit: number;
+  email: string;
+  owner: string;
+  plan: string;
   used_this_month: number | null;
   created: number | null;
   changed: number | null;
@@ -71,4 +74,15 @@ export interface Summary {
   reasons: { result: string; reason: string; count: number }[];
   used: { kind: string; target: string; count: number; worked: number; failed: number; cancelled: number }[];
   recent: { at: number; reason: string; voice: number; kind: string; target: string; text: string | null }[];
+}
+
+export interface PublicConfig { signup: boolean; free_limit: number; may_skip_tokens: boolean }
+export interface MadeAccount { key: string; name: string; secret: string; signed: boolean; free_limit: number }
+
+/** "app.acme.com" → "https://app.acme.com"; a pasted address with a path keeps just the site. */
+export function toOrigin(text: string): string {
+  const t = text.trim();
+  if (!t) return "";
+  const full = /^[a-z][a-z0-9+.-]*:\/\//i.test(t) ? t : `${/^(localhost|127\.0\.0\.1)(:|\/|$)/.test(t) ? "http" : "https"}://${t}`;
+  try { return new URL(full).origin; } catch { return t; }
 }

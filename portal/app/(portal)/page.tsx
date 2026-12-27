@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { useEffect } from "react";
 import { Chart, Legend } from "@/components/Chart";
 import { FailureList } from "@/components/FailureList";
 import { Tiles } from "@/components/Tiles";
@@ -9,8 +10,9 @@ import { number, times } from "@/lib/format";
 import { thing, KINDS } from "@/lib/why";
 
 export default function Overview() {
-  const { app } = usePortal();
+  const { app, reload } = usePortal();
   const { data: d, error } = useSummary(7);
+  useEffect(() => { reload(); }, [reload]);            // fresh when the page opens
   const limit = app.monthly_limit, used = app.used_this_month;
   const done = app.checks.filter((c) => c.state === "ok").length;
   const wrong = app.checks.filter((c) => c.state === "wrong");
@@ -30,6 +32,20 @@ export default function Overview() {
       {error && <p className="error" role="alert">{error}</p>}
       {d?.sample && <p className="banner">Sample numbers. These commands were invented to show what the portal looks like.</p>}
       {d && !d.on && <p className="banner">AirHail isn't keeping numbers on this server, so there is nothing to show yet.</p>}
+
+      {done < app.checks.length && (!d || d.totals.commands === 0) && (
+        <Card title="Get started" className="welcome" aside={<Link className="button primary" href="/setup">Open setup</Link>}>
+          <p className="soft">{done === 0 ? "Welcome! A few steps and your people can talk to your app." : `${done} of ${app.checks.length} steps done. Keep going.`}</p>
+          <ol style={{ marginTop: 12 }}>
+            {app.checks.map((c) => (
+              <li key={c.id} className={c.state === "ok" ? "ok" : ""}>
+                <div><b>{c.title}</b>{c.state !== "ok" && <div className="small">{c.detail}</div>}</div>
+                <span className="small">{c.state === "ok" ? "Done" : c.state === "wrong" ? "Needs attention" : ""}</span>
+              </li>
+            ))}
+          </ol>
+        </Card>
+      )}
 
       {d && <Tiles d={d} />}
 

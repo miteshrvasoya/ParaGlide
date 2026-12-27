@@ -61,8 +61,8 @@ def password_ok(password: str, stored: str) -> bool:
 class SignIns:
     """Who is signed in. Kept in memory: restarting the server signs everyone out."""
 
-    def __init__(self, clock=time.monotonic):
-        self.clock = clock
+    def __init__(self, clock=time.monotonic, rate: float = 1 / 30, burst: float = 10):
+        self.clock, self.rate, self.burst = clock, rate, burst
         self._open: dict[str, tuple[str, float]] = {}
         self._tries: dict[str, Bucket] = {}
         self._lock = threading.Lock()
@@ -72,7 +72,7 @@ class SignIns:
         with self._lock:
             if len(self._tries) > 1000:
                 self._tries = {a: b for a, b in self._tries.items() if not b.full}
-            bucket = self._tries.setdefault(address, Bucket(1 / 30, 10, self.clock))
+            bucket = self._tries.setdefault(address, Bucket(self.rate, self.burst, self.clock))
             return bucket.take()
 
     def start(self, key: str) -> str:

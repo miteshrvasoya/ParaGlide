@@ -296,7 +296,9 @@ function appCard(a) {
   }
   return el("div", { class: "appcard" + (a.disabled ? " off" : "") },
     el("div", { class: "top" }, el("b", {}, a.name), el("code", {}, a.key),
-      el("span", { class: "badge" }, mine ? "made here" : "from .env"),
+      el("span", { class: "badge" }, mine ? (a.email ? "signed up" : "made here") : "from .env"),
+      a.email ? el("span", { class: "badge" }, a.email) : null,
+      a.plan ? el("span", { class: "badge" }, `${a.plan} plan`) : null,
       el("span", { class: "badge" }, a.signed ? "signed tokens" : "no secret"),
       a.disabled ? el("span", { class: "badge" }, "turned off") : null,
       a.paused ? el("span", { class: "badge" }, "voice paused by the customer") : null,

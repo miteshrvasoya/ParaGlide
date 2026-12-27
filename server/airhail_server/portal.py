@@ -22,7 +22,7 @@ from starlette.staticfiles import StaticFiles
 
 from .admin import HEADERS, LASTS, NOBODY, OPERATOR, SignIn, SignIns, password_ok, same_site
 from .config import Settings
-from .keystore import KeyStore, StoreError
+from .keystore import SIGNUP_RESERVE, KeyStore, StoreError, check_email
 from .metrics import RANGES, TEXT_DAYS, Stats
 
 COOKIE = "airhail_portal"
@@ -44,6 +44,15 @@ class Confirm(BaseModel):
 
 class MyOrigins(Confirm):
     origins: list[str] = Field(max_length=50)
+
+
+class SignUp(BaseModel):
+    owner: str = Field(max_length=200)
+    email: str = Field(max_length=300)
+    name: str = Field(max_length=200)                  # the company or app
+    password: str = Field(max_length=200)
+    origins: list[str] = Field(max_length=50)
+    signed: bool = True
 
 
 class Voice(BaseModel):
@@ -72,6 +81,7 @@ class Pages(StaticFiles):
 
 def add_portal(app: FastAPI, settings: Settings, stats: Stats, store: KeyStore | None = None) -> None:
     signed_in = SignIns()
+    signing_up = SignIns(rate=1 / 900, burst=5)        # five new accounts from one address, then one every 15 minutes
 
     def who(request: Request) -> str:
         key = signed_in.key_of(request.cookies.get(COOKIE))
@@ -141,6 +151,33 @@ def add_portal(app: FastAPI, settings: Settings, stats: Stats, store: KeyStore |
                     "detail": f"{worked:,} commands have worked in the last 90 days." if worked else "Say or type a command in your page to try it."})
         return out
 
+    # -- making an account -------------------------------------------------------------
+    @app.get("/portal/api/config", include_in_schema=False)
+    def config():
+        return JSONResponse({"signup": bool(settings.signup and store), "free_limit": settings.free_limit,
+                             "may_skip_tokens": settings.host in ("127.0.0.1", "localhost", "::1") or settings.allow_unsigned},
+                            headers=HEADERS)
+
+    @app.post("/portal/api/sign-up", include_in_schema=False)
+    def sign_up(body: SignUp, request: Request):
+        same_site(request)
+        if not (settings.signup and store):
+            raise HTTPException(403, "Sign-up isn't open on this server. Ask your AirHail contact for an account.")
+        if not signing_up.may_try(request.client.host if request.client else ""):
+            raise HTTPException(429, "Too many sign-ups from this address. Try again later.")
+        try:
+            made = store.create(body.name, body.origins, body.signed, email=check_email(body.email), owner=body.owner,
+                                password=body.password, plan="free" if settings.free_limit else "",
+                                monthly_limit=settings.free_limit, reserve=SIGNUP_RESERVE)
+        except StoreError as e:
+            raise HTTPException(409 if "already exists" in str(e) else 422, str(e)) from None
+        answer = JSONResponse({"key": made["key"], "name": made["name"], "secret": made["secret"],
+                               "signed": made["signed"], "free_limit": settings.free_limit}, headers=HEADERS)
+        secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
+        answer.set_cookie(COOKIE, signed_in.start(made["key"]), max_age=LASTS, path="/portal",
+                          httponly=True, samesite="strict", secure=secure)
+        return answer
+
     # -- signing in ------------------------------------------------------------------
     @app.post("/portal/api/sign-in", include_in_schema=False)
     def sign_in(body: SignIn, request: Request):
@@ -150,6 +187,8 @@ def add_portal(app: FastAPI, settings: Settings, stats: Stats, store: KeyStore |
         if not signed_in.may_try(request.client.host if request.client else ""):
             raise HTTPException(429, "too many tries")
         key = body.key.strip()
+        if "@" in key:                                   # an email address: find the app it belongs to
+            key = (store.key_of_email(key) if store else None) or ""
         stored = settings.admins.get(key) if key != OPERATOR else None
         if not password_ok(body.password, stored or NOBODY) or not stored:
             raise HTTPException(403, "wrong key or password")
@@ -171,7 +210,8 @@ def add_portal(app: FastAPI, settings: Settings, stats: Stats, store: KeyStore |
     def me(request: Request):
         key = who(request)
         a = entry(key)
-        return JSONResponse({"key": key, "name": a["name"] if a else key, "editable": a is not None}, headers=HEADERS)
+        return JSONResponse({"key": key, "name": a["name"] if a else key, "editable": a is not None,
+                             "email": a["email"] if a else "", "owner": a["owner"] if a else ""}, headers=HEADERS)
 
     # -- the app ---------------------------------------------------------------------
     @app.get("/portal/api/app", include_in_schema=False)

@@ -38,7 +38,9 @@ CREATE TABLE IF NOT EXISTS described (key TEXT PRIMARY KEY, at REAL NOT NULL, or
   queries INTEGER NOT NULL, actions INTEGER NOT NULL, tasks INTEGER NOT NULL, searches INTEGER NOT NULL, names INTEGER NOT NULL);
 """
 # Added after the first version: databases made then get these columns when they are opened.
-NEW_COLUMNS = (("paused", "INTEGER NOT NULL DEFAULT 0"), ("monthly_limit", "INTEGER NOT NULL DEFAULT 0"))
+NEW_COLUMNS = (("paused", "INTEGER NOT NULL DEFAULT 0"), ("monthly_limit", "INTEGER NOT NULL DEFAULT 0"),
+               ("email", "TEXT NOT NULL DEFAULT ''"), ("owner", "TEXT NOT NULL DEFAULT ''"), ("plan", "TEXT NOT NULL DEFAULT ''"))
+SIGNUP_RESERVE = 50            # apps kept free for the operator when people sign up themselves
 SEEN_KEEP = 200                 # connection records kept per app
 SEEN_EVERY = {"ok": 600, "other": 60}      # seconds between two records of the same kind
 
@@ -90,6 +92,29 @@ def check_origins(origins) -> list[str]:
     return out
 
 
+EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,255}\.[^@\s.]{2,}$")
+
+
+def check_email(email) -> str:
+    e = str(email or "").strip().lower()
+    if not EMAIL.match(e) or len(e) > 254:
+        raise StoreError("Enter a valid email address.")
+    return e
+
+
+def check_owner(owner) -> str:
+    owner = " ".join(str(owner or "").split())
+    if not owner or len(owner) > 80:
+        raise StoreError("Enter your name (up to 80 characters).")
+    return owner
+
+
+def check_password(password) -> str:
+    if not isinstance(password, str) or not 10 <= len(password) <= 200:
+        raise StoreError("A password needs at least 10 characters.")
+    return password
+
+
 def check_name(name) -> str:
     name = " ".join(str(name or "").split())
     if not name or len(name) > 80:
@@ -109,6 +134,7 @@ class KeyStore:
         for name, kind in NEW_COLUMNS:
             if name not in have:
                 self._db.execute(f"ALTER TABLE apps ADD COLUMN {name} {kind}")
+        self._db.execute("CREATE UNIQUE INDEX IF NOT EXISTS apps_email ON apps (email) WHERE email != ''")
         self._db.commit()
         self._noted: dict[tuple[str, str], float] = {}
         self._load()
@@ -160,6 +186,7 @@ class KeyStore:
         return {"key": r["key"], "name": r["name"], "origins": json.loads(r["origins"]), "source": "dashboard",
                 "signed": bool(r["secret"]), "has_admin": bool(r["admin_hash"]), "disabled": bool(r["disabled"]),
                 "paused": bool(r["paused"]), "monthly_limit": r["monthly_limit"],
+                "email": r["email"], "owner": r["owner"], "plan": r["plan"],
                 "created": r["created"], "changed": r["changed"]}
 
     def list(self) -> list[dict]:
@@ -168,7 +195,7 @@ class KeyStore:
         s = self.settings
         out = [{"key": k, "name": k, "origins": list(o), "source": "env", "signed": k in s.secrets,
                 "has_admin": k in s.admins, "disabled": False, "paused": False, "monthly_limit": 0,
-                "created": None, "changed": None}
+                "email": "", "owner": "", "plan": "", "created": None, "changed": None}
                for k, o in s.keys.items() if k in self.fixed]
         return out + [self._public(r) for r in rows]
 
@@ -179,23 +206,33 @@ class KeyStore:
         return [dict(r) for r in rows]
 
     # -- changing ---------------------------------------------------------------
-    def create(self, name, origins, signed: bool = True) -> dict:
-        """The new app, with its secret and dashboard password. This is the only time they are shown."""
+    def create(self, name, origins, signed: bool = True, *, email: str = "", owner: str = "",
+               password: str | None = None, plan: str = "", monthly_limit: int = 0, reserve: int = 0) -> dict:
+        """The new app, with its secret and dashboard password. This is the only time they are shown.
+        A person signing up chooses their own password (and has an email); the operator's apps get one made."""
         name, origins = check_name(name), check_origins(origins)
+        email = check_email(email) if email else ""
+        owner = check_owner(owner) if owner else ""
+        chosen = check_password(password) if password is not None else None
         if not signed and self.settings.host not in ("127.0.0.1", "localhost", "::1") \
                 and not self.settings.allow_unsigned:
             raise StoreError("This server is reachable from other computers, so every key needs a signing "
                             "secret. Leave 'sign in with tokens' on.")
         slug = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")[:24] or "app"
-        key, secret, password = f"pk_{slug}_{secrets.token_hex(4)}", (new_secret() if signed else ""), secrets.token_urlsafe(12)
+        key, secret = f"pk_{slug}_{secrets.token_hex(4)}", (new_secret() if signed else "")
+        password = chosen if chosen is not None else secrets.token_urlsafe(12)
         now = time.time()
         with self._lock:
-            if self._db.execute("SELECT COUNT(*) FROM apps").fetchone()[0] >= MAX_APPS:
-                raise StoreError(f"At most {MAX_APPS} apps.")
-            self._db.execute("INSERT INTO apps (key, name, origins, secret, admin_hash, disabled, created, changed) "
-                             "VALUES (?,?,?,?,?,0,?,?)",
-                             (key, name, json.dumps(origins), secret, hash_password(password), now, now))
-            self._log("created", key, name)
+            if self._db.execute("SELECT COUNT(*) FROM apps").fetchone()[0] >= MAX_APPS - reserve:
+                raise StoreError("We can't take new sign-ups right now. Please contact AirHail." if reserve
+                                 else f"At most {MAX_APPS} apps.")
+            if email and self._db.execute("SELECT 1 FROM apps WHERE email=?", (email,)).fetchone():
+                raise StoreError("An account with this email already exists. Sign in instead.")
+            self._db.execute("INSERT INTO apps (key, name, origins, secret, admin_hash, disabled, created, changed, "
+                             "monthly_limit, email, owner, plan) VALUES (?,?,?,?,?,0,?,?,?,?,?,?)",
+                             (key, name, json.dumps(origins), secret, hash_password(password), now, now,
+                              int(monthly_limit), email, owner, plan))
+            self._log("created", key, f"{name} (signed up by {email})" if email else name)
             self._db.commit()
             self._apply(self._row(key))
         return {**self.get(key), "secret": secret, "password": password}
@@ -258,10 +295,15 @@ class KeyStore:
             self._apply(self._row(key))
         return password
 
+    def key_of_email(self, email: str) -> str | None:
+        """The app of the account with this email, or None."""
+        with self._lock:
+            r = self._db.execute("SELECT key FROM apps WHERE email=?", (str(email or "").strip().lower(),)).fetchone()
+        return r["key"] if r else None
+
     def set_password(self, key: str, password: str, by: str = "customer") -> None:
         """The app's own admin chooses a new dashboard password."""
-        if len(password) < 10 or len(password) > 200:
-            raise StoreError("A password needs at least 10 characters.")
+        check_password(password)
         with self._lock:
             self._row(key)
             self._db.execute("UPDATE apps SET admin_hash=?, changed=? WHERE key=?",

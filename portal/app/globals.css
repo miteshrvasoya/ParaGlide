@@ -138,3 +138,50 @@ i.worked { background: var(--worked); } i.cancelled { background: var(--cancelle
   .page { padding-left: 16px; padding-right: 16px; } .top { padding-left: 16px; padding-right: 16px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* sign in and sign up */
+.auth { display: grid; grid-template-columns: minmax(340px, 5fr) 6fr; min-height: 100vh; }
+.auth-brand { background: linear-gradient(155deg, #1d4ed8 0%, #2563eb 45%, #4f46e5 100%); color: #fff; padding: 40px 48px; display: flex; flex-direction: column; gap: 28px; }
+.auth-brand .brand { padding: 0; }
+.auth-brand .brand i { background: #fff; }
+.auth-brand .brand i::after { background: #2563eb; }
+.auth-brand h2 { font-size: 30px; line-height: 1.2; max-width: 420px; }
+.auth-brand ul { list-style: none; display: grid; gap: 18px; max-width: 440px; }
+.auth-brand li { display: grid; gap: 2px; }
+.auth-brand li span { color: #dbe4ff; font-size: 14px; }
+.bubbles { margin-top: auto; display: grid; gap: 10px; max-width: 420px; }
+.bubble { padding: 10px 14px; border-radius: 14px; font-size: 14px; max-width: 90%; }
+.bubble.me { background: #fff; color: #14171c; justify-self: end; border-bottom-right-radius: 4px; }
+.bubble.bot { background: #ffffff26; border: 1px solid #ffffff40; border-bottom-left-radius: 4px; }
+.auth-form { display: grid; place-items: center; padding: 32px 24px; }
+.auth-card { width: 100%; max-width: 440px; display: grid; gap: 14px; }
+.auth-card h1 { font-size: 26px; }
+.auth-card .big { padding: 10px; font-size: 15px; justify-content: center; }
+.auth-card .step { color: var(--brand); font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.auth-switch { text-align: center; color: var(--soft); }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.check { display: flex; gap: 8px; align-items: flex-start; font-weight: 400; font-size: 14px; }
+.check input { width: auto; margin-top: 4px; }
+.reveal-input { position: relative; }
+.reveal-input input { padding-right: 70px; }
+.reveal-input button { position: absolute; right: 4px; top: 4px; bottom: 4px; padding: 0 10px; border: 0; background: transparent; color: var(--brand); }
+.strength { display: flex; align-items: center; gap: 10px; }
+.strength .level { height: 6px; border-radius: 3px; background: var(--failed); width: 25%; transition: width .15s; }
+.strength .l0 { width: 12%; } .strength .l1 { width: 30%; background: #e0a100; } .strength .l2 { width: 55%; background: #7bb500; }
+.strength .l3, .strength .l4 { width: 100%; background: var(--good); }
+.userbox { position: relative; }
+.userbox summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 10px; padding: 3px 6px 3px 3px; border-radius: 20px; border: 1px solid var(--line); }
+.userbox summary::-webkit-details-marker { display: none; }
+.userbox summary:hover { background: var(--hover); }
+.avatar { width: 30px; height: 30px; border-radius: 50%; background: var(--brand); color: var(--brand-ink); display: grid; place-items: center; font-weight: 650; font-size: 13px; }
+.userbox .pop { position: absolute; right: 0; top: calc(100% + 8px); background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 28px #0003;
+  min-width: 250px; padding: 8px; display: grid; gap: 2px; z-index: 30; }
+.userbox .pop > div { padding: 8px 10px; overflow-wrap: anywhere; }
+.userbox .pop a, .userbox .pop button { text-align: left; border: 0; background: transparent; padding: 8px 10px; border-radius: 8px; color: var(--ink); text-decoration: none; width: 100%; display: block; }
+.userbox .pop a:hover, .userbox .pop button:hover { background: var(--hover); }
+.welcome { border-color: var(--brand); background: linear-gradient(120deg, color-mix(in srgb, var(--brand) 9%, var(--card)), var(--card)); }
+.welcome ol { list-style: none; display: grid; gap: 12px; counter-reset: s; }
+.welcome li { display: grid; grid-template-columns: 28px 1fr auto; gap: 12px; align-items: center; }
+.welcome li::before { counter-increment: s; content: counter(s); width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; border: 2px solid var(--line); font-weight: 650; font-size: 13px; }
+.welcome li.ok::before { content: "✓"; background: var(--good); border-color: var(--good); color: #fff; }
+@media (max-width: 900px) { .auth { grid-template-columns: 1fr; } .auth-brand { padding: 24px; gap: 16px; } .auth-brand ul, .bubbles { display: none; } .two { grid-template-columns: 1fr; } }

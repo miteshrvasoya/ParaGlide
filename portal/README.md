@@ -7,6 +7,9 @@ server's `/portal/api` (FastAPI, `server/airhail_server/portal.py`).
 It is separate from the AirHail team's dashboard (`/admin`, for the operator). A customer signs in
 with their app key and password and only ever reaches their own app.
 
+Customers sign up themselves at `/portal/signup/` (switch off with `AIRHAIL_SIGNUP=0`), get their key and
+secret once, and sign in later with their email or app key.
+
 | Page | What it has |
 |---|---|
 | Overview | key numbers for 7 days, chart, plan use, setup progress, latest failures |
