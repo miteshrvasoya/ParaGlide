@@ -154,3 +154,33 @@ def test_warming_up_is_not_repeated_at_once():
     now[0] = 31
     p.warm_up()
     assert a.warmed == 2 and a.calls == 0
+
+
+def test_a_model_that_does_not_exist_is_dropped_for_good():
+    class Retired(Model):
+        def chat(self, messages, max_tokens, retries):
+            self.calls += 1
+            raise LLMError("API error 404: no longer available", status=404)
+    a, b = Retired("a"), Model("b", broken=True)
+    said = []
+    now = [0.0]
+    p = ModelPool([("a", lambda: a), ("b", lambda: b)], log=said.append, clock=lambda: now[0])
+    for t in (0, 10_000, 10_000_000):
+        now[0] = t
+        with pytest.raises(LLMError):
+            p.chat([])
+    assert a.calls == 1
+    assert "not using it again" in said[0] and "no longer available" in said[0]
+
+
+def test_the_log_says_why_and_never_shows_a_key():
+    class Leaky(Model):
+        def chat(self, messages, max_tokens, retries):
+            raise LLMError("Network error: Authorization Bearer abc123secret\n url ?key=zzz999 AIzaSyABCDEFGHIJ", status=None)
+    said = []
+    p = ModelPool([("a", lambda: Leaky("a"))], log=said.append)
+    with pytest.raises(LLMError):
+        p.chat([])
+    assert "Network error" in said[0] and "\n" not in said[0]
+    for secret in ("abc123secret", "zzz999", "AIzaSyABCDEFGHIJ"):
+        assert secret not in said[0]

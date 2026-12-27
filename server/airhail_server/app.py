@@ -54,7 +54,12 @@ def build_llm(log=print):
 
     def maker(provider_name: str, model: str | None):
         def make():
-            client = LLMClient(get_provider(provider_name), model, timeout=10)
+            # Good replies take 0.5-4 s. Longer than this and someone is waiting for nothing.
+            try:
+                timeout = max(1.0, float(os.environ.get("AIRHAIL_MODEL_TIMEOUT") or 6.0))
+            except ValueError:
+                timeout = 6.0
+            client = LLMClient(get_provider(provider_name), model, timeout=timeout)
             client.json_mode = "object"
             # No "thinking" by default: 0.6-1 s instead of 6-14 s per step on Gemini.
             client.reasoning = os.environ.get("AIRHAIL_SERVER_REASONING", "none")

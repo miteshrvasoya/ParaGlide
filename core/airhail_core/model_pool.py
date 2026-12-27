@@ -2,7 +2,8 @@
 
 Every request starts with the best model that is working. When a model fails, only that
 request moves on to the next one, and the failing model rests for a short time so other
-users don't wait for it too. After the rest it's tried again by itself.
+users don't wait for it too. After the rest it's tried again by itself. A model the provider
+says doesn't exist (404) is dropped until the server restarts.
 
 (The desktop agent has one user, so it keeps the simpler llm.FallbackLLM.)
 """
@@ -10,6 +11,7 @@ users don't wait for it too. After the rest it's tried again by itself.
 from __future__ import annotations
 
 import queue
+import re
 import threading
 import time
 from typing import Callable
@@ -17,10 +19,17 @@ from typing import Callable
 from .llm import LLMError
 
 
+def _why(error: Exception) -> str:
+    """What the provider said, on one short line, with anything that looks like a key removed."""
+    text = " ".join(str(error).split())
+    text = re.sub(r"(AIza|sk-)[\w-]{8,}|(?<=key=)[\w-]+|(?<=Bearer )\S+", "[key]", text)
+    return text[:240]
+
+
 class ModelPool:
     REST = 20.0                 # seconds a failing model is left alone, the first time
     MAX_REST = 300.0            # doubled on each failure in a row, up to this
-    GONE_REST = 3600.0          # the model or key was refused (401, 403, 404)
+    GONE_REST = 3600.0          # the key was refused (401, 403)
     DEADLINE = 15.0             # stop trying further models for one request after this
     WARM_EVERY = 30.0           # don't reopen the connections more often than this
 
@@ -47,7 +56,7 @@ class ModelPool:
         now = self._clock()
         with self._lock:
             rest = dict(self._rest_until)
-        every = range(len(self._makers))
+        every = [i for i in range(len(self._makers)) if rest.get(i, 0) != float("inf")]   # not dropped
         return [i for i in every if rest.get(i, 0) <= now] + \
             sorted((i for i in every if rest.get(i, 0) > now), key=lambda i: rest[i])
 
@@ -67,12 +76,11 @@ class ModelPool:
                 return                    # several requests failed together: count it once
             n = self._failures[i] = self._failures.get(i, 0) + 1
             status = getattr(error, "status", None)
-            rest = self.GONE_REST if status in (401, 403, 404) else \
+            rest = float("inf") if status == 404 else self.GONE_REST if status in (401, 403) else \
                 min(self.REST * 2 ** min(n - 1, 10), self.MAX_REST)
             self._rest_until[i] = now + rest
-        self._log(f"  model {self._makers[i][0]} failed "
-                  f"({f'HTTP {status}' if status else type(error).__name__}); "
-                  f"resting it for {rest:.0f} s")
+        then = "not using it again" if rest == float("inf") else f"resting it for {rest:.0f} s"
+        self._log(f"  model {self._makers[i][0]} failed; {then}: {_why(error)}")
 
     def _worked(self, i: int) -> None:
         with self._lock:
