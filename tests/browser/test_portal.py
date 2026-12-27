@@ -132,6 +132,9 @@ def test_the_whole_portal(portal):
     expect(page.locator(".checks li.ok")).to_have_count(5, timeout=12000)         # connected, tokens, described, names, worked
 
     # Usage and failures show the numbers, and no words.
+    go(page, "Analytics")
+    sync_api.expect(page.get_by_role("group", name="Active people over time")).to_be_visible()
+    sync_api.expect(page.get_by_text("came back on another day")).to_be_visible()
     go(page, "Usage")
     expect(page.locator(".tile .value").first).to_have_text("75%")                 # 6 worked of 8 tried
     expect(page.get_by_text("Sales invoices").first).to_be_visible()

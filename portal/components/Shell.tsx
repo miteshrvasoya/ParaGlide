@@ -8,7 +8,7 @@ import { PortalData, usePortal } from "./data";
 import { Badge } from "./ui";
 
 const NAV: [string, string][] = [
-  ["/", "Overview"], ["/usage", "Usage"], ["/failures", "Failures"], ["/setup", "Setup & connection"],
+  ["/", "Overview"], ["/analytics", "Analytics"], ["/usage", "Usage"], ["/failures", "Failures"], ["/setup", "Setup & connection"],
   ["/settings", "Settings"], ["/activity", "Activity"], ["/help", "Help"],
 ];
 

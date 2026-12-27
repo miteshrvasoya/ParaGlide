@@ -176,12 +176,18 @@ class Stats:
         weekdays = [{"worked": 0, "failed": 0, "cancelled": 0} for _ in range(7)]
         inputs = {True: [], False: []}              # spoken or typed -> (result, ms)
         saved, helped = 0.0, 0
+        present = [set() for _ in buckets]                  # who was active in each slot
+        per_person, days_of = Counter(), defaultdict(set)
         for at, result, reason, path, spoken, ms, who, kind, target in rows:
             if result == "unheard":
                 notes["unheard"] += 1
                 continue
             people.add(who)
-            buckets[min(len(buckets) - 1, int((at - start) // step))][result] += 1
+            slot = min(len(buckets) - 1, int((at - start) // step))
+            buckets[slot][result] += 1
+            present[slot].add(who)
+            per_person[who] += 1
+            days_of[who].add(int((at + tz) // DAY))
             voice += spoken
             hours[int((at + tz) // 3600 % 24)][result] += 1
             weekdays[int(((at + tz) // DAY + 3) % 7)][result] += 1          # Monday first
@@ -199,6 +205,8 @@ class Stats:
             if kind:
                 used[(kind, target)][result] += 1
         every = sorted(ms for group in speeds.values() for ms in group)
+        for bucket, active in zip(buckets, present):
+            bucket["people"] = len(active)
         return {
             "days": days, "step": step, "sample": self.sample, "keep_days": self.days,
             "keeps_text": self.text, "text_days": TEXT_DAYS, "first": first,
@@ -217,6 +225,12 @@ class Stats:
             "recent": [dict(zip(("at", "reason", "voice", "kind", "target", "text"), r)) for r in recent],
             "input": {"voice": _totals(inputs[True]), "typed": _totals(inputs[False])},
             "hours": hours, "weekdays": weekdays,
+            # Adoption. People are only counted, never listed.
+            "often": [{"label": label, "people": sum(low <= n <= high for n in per_person.values())}
+                      for label, low, high in (("1 command", 1, 1), ("2 to 5", 2, 5), ("6 to 20", 6, 20),
+                                               ("More than 20", 21, float("inf")))],
+            "returning": sum(len(d) > 1 for d in days_of.values()),
+            "active_days": len({day for d in days_of.values() for day in d}),
             "failing": [{"kind": k, "target": t, "failed": c["failed"], "count": sum(c.values())}
                         for (k, t), c in sorted(used.items(), key=lambda x: (-x[1]["failed"], -sum(x[1].values())))
                         if c["failed"]][:10],

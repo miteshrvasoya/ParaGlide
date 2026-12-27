@@ -68,7 +68,7 @@ export interface AppInfo {
   keeps: { on: boolean; days: number; text: boolean; text_days: number };
 }
 
-export interface Bucket { at: number; worked: number; failed: number; cancelled: number }
+export interface Bucket { at: number; worked: number; failed: number; cancelled: number; people: number }
 export interface Totals {
   commands: number; worked: number; failed: number; cancelled: number; rate: number | null;
   typical_ms: number | null; slow_ms: number | null; people: number; voice: number;
@@ -89,6 +89,8 @@ export interface Summary {
   weekdays: Outcomes[];              // 7, Monday first
   failing: { kind: string; target: string; failed: number; count: number }[];
   saved: { seconds: number; commands: number; by_hand: Record<string, number> };
+  often: { label: string; people: number }[];
+  returning: number; active_days: number;
 }
 
 export interface PublicConfig { signup: boolean; free_limit: number; may_skip_tokens: boolean; kinds?: Kind[] }

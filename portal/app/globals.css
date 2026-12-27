@@ -200,3 +200,12 @@ i.worked { background: var(--worked); } i.cancelled { background: var(--cancelle
 .choice:hover, .choice:focus-visible { border-color: var(--brand); background: var(--hover); }
 .choice b { font-size: 16px; }
 .choice span { color: var(--soft); font-size: 14px; }
+
+/* One-measure column charts, such as active people per day. */
+.columns { display: flex; align-items: flex-end; gap: 2px; margin: 6px 0; }
+button.column { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 4px;
+  padding: 0; border: 0; border-radius: 4px; background: transparent; }
+button.column:hover, button.column:focus-visible { background: var(--hover); }
+.column .track { width: 100%; height: 130px; display: flex; align-items: flex-end; justify-content: center; border-bottom: 1px solid var(--line); }
+.column .track i { display: block; width: 100%; max-width: 24px; border-radius: 4px 4px 0 0; background: var(--worked); }
+.column .tick { font-size: 11px; color: var(--soft); white-space: nowrap; overflow: visible; font-variant-numeric: tabular-nums; }

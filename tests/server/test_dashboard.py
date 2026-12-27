@@ -321,3 +321,16 @@ def test_new_admin_command(capsys):
     line = next(x for x in lines if x.startswith("AIRHAIL_SERVER_ADMINS="))
     stored = parse_secrets(line.partition("=")[2])["pk_acme"]
     assert password_ok(next(x for x in lines if x.startswith("  ")).strip(), stored)
+
+
+def test_adoption_counts_people_without_listing_them():
+    now = 20_000 * 86400 + 15 * 3600
+    s = Stats(Database(), clock=lambda: now)
+    s.record("a", "asha", True)
+    s.record("a", "asha", True, at=now - 86400)
+    s.record("a", "ben", True)
+    s.record("a", "ben", False, "unheard")
+    d = s.summary("a", 7)
+    assert [b["people"] for b in d["buckets"]][-2:] == [1, 2]
+    assert [o["people"] for o in d["often"]] == [1, 1, 0, 0] and d["returning"] == 1 and d["active_days"] == 2
+    assert "asha" not in str(d)
