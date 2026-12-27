@@ -26,6 +26,10 @@ export declare class Widget {
         always: boolean; /** wake words people may change */
         wake?: string;
     }, on: WidgetHandlers);
+    private due;
+    private watch;
+    /** A popup that blocks the page must not block the panel: while one is open, live inside it. */
+    private rehome;
     open(): void;
     close(): void;
     toggle(): void;

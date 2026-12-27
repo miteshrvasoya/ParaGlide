@@ -7,3 +7,6 @@ export declare const seenOptions: WeakMap<Element, string[]>;
 export declare function noteOptions(el: HTMLElement): boolean;
 /** Set a field's value. `enter` presses Enter afterwards, for search boxes. */
 export declare function fill(el: HTMLElement, value: string, enter?: boolean): Promise<void>;
+/** Close the popup in the way that agrees to nothing: its ×, a "No thanks", or Escape. */
+export declare function closeDialog(): Promise<void>;
+export declare function scroll(to?: string, target?: string, little?: boolean): Promise<void>;

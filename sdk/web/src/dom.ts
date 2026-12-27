@@ -40,6 +40,29 @@ export function visible(el: Element): boolean {
   return true;
 }
 
+/** The open popup that blocks the rest of the page, if any. */
+export function openDialog(): HTMLElement | undefined {
+  return findAll("dialog, [role=dialog], [role=alertdialog]").filter((d) => {
+    let modal = d.getAttribute("aria-modal") === "true" || d.getAttribute("role") === "alertdialog";
+    try { modal = modal || d.matches("dialog:modal"); } catch { /* old browser */ }
+    return modal && visible(d);
+  }).pop() || overlay();
+}
+
+/** A popup that doesn't say so: a see-through cover over the whole window, with something to press. */
+function overlay(): HTMLElement | undefined {
+  const corner = document.elementsFromPoint?.(3, 3).find((e) => !e.closest(`[${WIDGET_ATTR}]`));
+  for (let e = corner as HTMLElement | null | undefined; e && e !== document.body; e = e.parentElement) {
+    const style = styleOf(e);
+    if (style.position !== "fixed") continue;
+    const r = e.getBoundingClientRect();
+    const alpha = Number(/^rgba\(.*,\s*([\d.]+)\)$/.exec(style.backgroundColor)?.[1] ?? 0);
+    if (r.width >= innerWidth * 0.95 && r.height >= innerHeight * 0.95 && alpha > 0.05 && alpha < 1
+        && e.querySelector("button, [role=button]") && visible(e)) return e;
+  }
+  return undefined;
+}
+
 export function disabled(el: Element): boolean {
   return el.matches(":disabled") || el.getAttribute("aria-disabled") === "true";
 }
@@ -237,7 +260,13 @@ export function flash(el: HTMLElement, ms = 450): Promise<void> {
     height: `${r.height + 6}px`, border: "3px solid #f59e0b", borderRadius: "6px",
     pointerEvents: "none", zIndex: "2147483646", transition: "opacity .2s",
   });
-  document.body.appendChild(box);
+  const modal = openDialog();                       // a popup would cover a box left on the body
+  (modal || document.body).appendChild(box);
+  if (modal && box.showPopover) {
+    box.popover = "manual";
+    Object.assign(box.style, { margin: "0", padding: "0", background: "transparent", overflow: "visible" });
+    box.showPopover();
+  }
   return new Promise((resolve) => setTimeout(() => {
     box.style.opacity = "0";
     setTimeout(() => box.remove(), 200);

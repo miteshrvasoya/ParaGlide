@@ -34,3 +34,11 @@ npm run typecheck
 | `src/audio.ts` | microphone to 16 kHz PCM, speech output, browser speech recognition |
 | `src/ui.ts` | the widget: mic button, panel, confirm dialog, result chooser, tasks |
 | `src/types.ts` | public types |
+
+## Scrolling and pop-ups
+
+These work on any page, at once and without a language model: "scroll down" (or up, left, right,
+"a little"), "go to the bottom", "scroll down in the table", "scroll to payment details", and
+"close the popup". The voice panel stays usable while a pop-up is open. Closing never agrees to
+anything: it presses the pop-up's × or "No thanks", or presses Escape. A browser's own
+`alert()` or `confirm()` box freezes the page, so it has to be answered by hand.

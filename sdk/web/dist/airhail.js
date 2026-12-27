@@ -552,6 +552,27 @@ registerProcessor("pg-capture", PgCapture);
     for (let e = el; e; e = parentOf(e)) if (skipped(e)) return false;
     return true;
   }
+  function openDialog() {
+    return findAll("dialog, [role=dialog], [role=alertdialog]").filter((d) => {
+      let modal = d.getAttribute("aria-modal") === "true" || d.getAttribute("role") === "alertdialog";
+      try {
+        modal = modal || d.matches("dialog:modal");
+      } catch {
+      }
+      return modal && visible(d);
+    }).pop() || overlay();
+  }
+  function overlay() {
+    const corner = document.elementsFromPoint?.(3, 3).find((e) => !e.closest(`[${WIDGET_ATTR}]`));
+    for (let e = corner; e && e !== document.body; e = e.parentElement) {
+      const style = styleOf(e);
+      if (style.position !== "fixed") continue;
+      const r = e.getBoundingClientRect();
+      const alpha = Number(/^rgba\(.*,\s*([\d.]+)\)$/.exec(style.backgroundColor)?.[1] ?? 0);
+      if (r.width >= innerWidth * 0.95 && r.height >= innerHeight * 0.95 && alpha > 0.05 && alpha < 1 && e.querySelector("button, [role=button]") && visible(e)) return e;
+    }
+    return void 0;
+  }
   function disabled(el) {
     return el.matches(":disabled") || el.getAttribute("aria-disabled") === "true";
   }
@@ -734,7 +755,13 @@ registerProcessor("pg-capture", PgCapture);
       zIndex: "2147483646",
       transition: "opacity .2s"
     });
-    document.body.appendChild(box);
+    const modal = openDialog();
+    (modal || document.body).appendChild(box);
+    if (modal && box.showPopover) {
+      box.popover = "manual";
+      Object.assign(box.style, { margin: "0", padding: "0", background: "transparent", overflow: "visible" });
+      box.showPopover();
+    }
     return new Promise((resolve) => setTimeout(() => {
       box.style.opacity = "0";
       setTimeout(() => box.remove(), 200);
@@ -747,16 +774,6 @@ registerProcessor("pg-capture", PgCapture);
   var BUTTON_ROLES = /* @__PURE__ */ new Set(["button", "tab", "menuitem", "menuitemcheckbox", "menuitemradio", "option", "link"]);
   var HARMLESS = /\b(search|find|filters?|apply|go|show|view|refresh|next|previous|reset|clear)\b/i;
   var SIDE = "nav, aside, header, footer, [role=navigation], [role=banner], [role=contentinfo], [role=complementary]";
-  function openDialog() {
-    return findAll("dialog, [role=dialog], [role=alertdialog]").filter((d) => {
-      let modal = d.getAttribute("aria-modal") === "true" || d.getAttribute("role") === "alertdialog";
-      try {
-        modal = modal || d.matches("dialog:modal");
-      } catch {
-      }
-      return modal && visible(d);
-    }).pop();
-  }
   function onlyLooks(el) {
     const form = el.form;
     if (!form) return true;
@@ -1139,6 +1156,71 @@ registerProcessor("pg-capture", PgCapture);
     await settle(60, 1e3, el);
     if (key(el, "Enter") && form) form.requestSubmit();
   }
+  var DISMISS = /^(×|✕|✖|x|close( (dialog|popup|window|modal|banner|this))?|dismiss)$/i;
+  var DECLINE = /^(no,? thanks|not now|maybe later|skip( for now)?|cancel|got it)$/i;
+  async function closeDialog() {
+    const d = openDialog();
+    if (!d) throw new Error("there's no popup open");
+    const buttons = findAll("button, [role=button], a, input[type=button]", d).filter((b) => visible(b) && !disabled(b));
+    const named = (words2) => buttons.find((b) => words2.test(labelOf(b).trim()));
+    const way = named(DISMISS) || named(DECLINE);
+    if (way) press(way);
+    else if (d.tagName === "DIALOG") {
+      if (d.dispatchEvent(new Event("cancel", { cancelable: true }))) d.close();
+    } else key(d, "Escape");
+    await settle(200, 2e3);
+    if (openDialog() === d) throw new Error("it didn't close; it may need you to choose something");
+  }
+  var REGIONS = {
+    table: "table, [role=table], [role=grid]",
+    list: "ul, ol, [role=list], [role=listbox]",
+    sidebar: "aside, nav, [role=complementary], [role=navigation]",
+    menu: "nav, [role=menu], [role=navigation]"
+  };
+  function scrolls(el, sideways) {
+    const style = (el.ownerDocument.defaultView || window).getComputedStyle(el);
+    return /auto|scroll|overlay/.test(sideways ? style.overflowX : style.overflowY) && (sideways ? el.scrollWidth - el.clientWidth : el.scrollHeight - el.clientHeight) > 8;
+  }
+  function scroller(within, sideways) {
+    const page = document.scrollingElement;
+    const room = sideways ? page.scrollWidth - innerWidth : page.scrollHeight - innerHeight;
+    if (!within && room > 8 && !/hidden|clip/.test(getComputedStyle(document.body).overflow)) return page;
+    const area = (e) => e.clientWidth * e.clientHeight;
+    const best = findAll("*", within || document.body).filter((e) => scrolls(e, sideways) && visible(e)).sort((a, b) => area(b) - area(a))[0];
+    if (best) return best;
+    for (let e = within?.parentElement; e; e = e.parentElement) if (scrolls(e, sideways)) return e;
+    return within && room > 8 ? page : void 0;
+  }
+  function place2(target) {
+    const want = same(target).replace(/^the | (section|part|area)$/g, "");
+    const d = openDialog();
+    const root = d || document.body;
+    if (REGIONS[want]) return findAll(REGIONS[want], root).filter(visible)[0];
+    const titled = findAll("h1, h2, h3, h4, h5, h6, legend, caption, [role=heading], section[aria-label], [role=region][aria-label], th, label, button, a", root).filter(visible);
+    return pick(titled, (e) => clean(e.getAttribute("aria-label") || e.textContent, 80), want);
+  }
+  async function scroll(to, target, little = false) {
+    const named = target ? place2(target) : void 0;
+    if (target && !named) throw new Error(`I can't see "${target}" on this screen`);
+    if (!to) {
+      if (!named) throw new Error("scroll where?");
+      named.scrollIntoView({ block: "start", behavior: "instant" });
+      await settle(150, 1500);
+      return;
+    }
+    const sideways = to === "left" || to === "right";
+    const box = scroller(named || openDialog(), sideways);
+    if (!box) throw new Error("there's nothing more to scroll here");
+    const size = sideways ? box.clientWidth : Math.min(box.clientHeight, innerHeight);
+    const step = size * (little ? 0.35 : 0.8);
+    const before = sideways ? box.scrollLeft : box.scrollTop;
+    const goal = to === "top" ? 0 : to === "bottom" ? box.scrollHeight : before + (to === "up" || to === "left" ? -step : step);
+    box.scrollTo({ [sideways ? "left" : "top"]: goal, behavior: "instant" });
+    if (Math.abs((sideways ? box.scrollLeft : box.scrollTop) - before) < 2) {
+      throw new Error(`it's already at the ${to === "down" || to === "bottom" ? "bottom" : to === "up" ? "top" : to + " end"}`);
+    }
+    await settle(150, 2500);
+  }
 
   // src/learn.ts
   var TYPES = /^(select|choice|radio|checkbox|search|text|date|number)$/;
@@ -1349,6 +1431,13 @@ registerProcessor("pg-capture", PgCapture);
       this.opts = opts;
       this.on = on;
       this.$ = (sel) => this.root.querySelector(sel);
+      this.due = 0;
+      this.watch = new MutationObserver(() => {
+        this.due || (this.due = window.setTimeout(() => {
+          this.due = 0;
+          this.rehome();
+        }, 60));
+      });
       this.host = document.createElement("div");
       this.host.setAttribute(WIDGET_ATTR, "panel");
       this.root = this.host.attachShadow({ mode: opts.guarded ? "closed" : "open" });
@@ -1408,7 +1497,10 @@ registerProcessor("pg-capture", PgCapture);
       input.addEventListener("keydown", (e) => {
         e.stopPropagation();
         if (e.key === "Enter") send();
-        if (e.key === "Escape") this.close();
+        if (e.key === "Escape") {
+          e.preventDefault();
+          this.close();
+        }
       });
       this.$(".send").onclick = send;
       this.$(".row .mic").onclick = () => this.on.mic();
@@ -1421,7 +1513,31 @@ registerProcessor("pg-capture", PgCapture);
         this.toggle();
       });
       this.$(".mode").onchange = (e) => this.on.mode(e.target.value);
-      document.body.appendChild(this.host);
+      for (const type2 of ["click", "pointerdown", "pointerup", "mousedown", "mouseup", "focusin", "focusout"]) {
+        this.host.addEventListener(type2, (e) => e.stopPropagation());
+      }
+      if (typeof this.host.showPopover === "function") {
+        this.host.popover = "manual";
+        this.host.style.cssText = "position:fixed;inset:auto;width:0;height:0;margin:0;padding:0;border:0;background:transparent;overflow:visible";
+      }
+      this.rehome();
+      this.watch.observe(document.documentElement, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["open", "aria-modal", "role", "style", "class", "hidden", "aria-hidden", "inert"]
+      });
+    }
+    /** A popup that blocks the page must not block the panel: while one is open, live inside it. */
+    rehome() {
+      this.host.removeAttribute("inert");
+      this.host.removeAttribute("aria-hidden");
+      const home = openDialog() || document.body;
+      if (this.host.parentElement === home) return;
+      const typing = this.root.activeElement;
+      home.appendChild(this.host);
+      if (this.host.popover) this.host.showPopover();
+      typing?.focus();
     }
     open() {
       this.$(".panel").classList.add("open");
@@ -1591,6 +1707,8 @@ registerProcessor("pg-capture", PgCapture);
       setTimeout(() => t.remove(), 7e3);
     }
     destroy() {
+      this.watch.disconnect();
+      clearTimeout(this.due);
       this.host.remove();
     }
   };
@@ -2527,6 +2645,12 @@ registerProcessor("pg-capture", PgCapture);
             press(el);
             return await this.after(el);
           }
+          case "scroll":
+            await scroll(args.to, args.target, args.amount === "little");
+            return await this.after();
+          case "close":
+            await closeDialog();
+            return await this.after();
           case "show_results":
             this.widget?.showResults(args.title || "Pick one", args.items || []);
             return { ok: true };

@@ -103,6 +103,8 @@ Text is limited to 4,000 characters.
 | `show_results` | `title`, `items` | shows a chooser |
 | `fill` | `ref`, `value`, `enter?` | sets a field on screen (never a secret field); `enter` for search boxes |
 | `click` | `ref`, `row?` | presses a button on screen; `row` is only for the question to the user |
+| `scroll` | `to?`, `target?`, `amount?` | `to` is up, down, left, right, top or bottom; `target` is a heading or "table", "list", "sidebar", "menu"; `amount: "little"` |
+| `close` | | closes the open popup without agreeing to anything |
 | `look` | | waits until the page is quiet and describes it. Sent by the server after a page load, never by the model |
 
 When `confirm` is true, the SDK asks the user first. If the user says no, it replies with

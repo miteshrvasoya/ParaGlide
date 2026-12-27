@@ -3,7 +3,7 @@
 import { AppConfig, applyConfig, fetchConfig } from "./config";
 import { Mic, Voice, browserRecognizer } from "./audio";
 import { discoverScreens, FoundScreen } from "./discover";
-import { fill, noteOptions, press } from "./act";
+import { closeDialog, fill, noteOptions, press, scroll } from "./act";
 import { applyFilters, learnScreen, merge, paramsOf, pathKey } from "./learn";
 import { busy, byRef, flash, labelOf, saveRefs, settle, visible } from "./dom";
 import { readContext, ScreenContext } from "./read";
@@ -883,6 +883,12 @@ export class AirHailClient {
           press(el);
           return await this.after(el);
         }
+        case "scroll":
+          await scroll(args.to, args.target, args.amount === "little");
+          return await this.after();
+        case "close":
+          await closeDialog();
+          return await this.after();
         case "show_results":
           this.widget?.showResults(args.title || "Pick one", args.items || []);
           return { ok: true };

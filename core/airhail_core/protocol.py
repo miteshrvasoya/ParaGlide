@@ -43,7 +43,9 @@ from . import safety
 
 PROTOCOL_VERSION = 1
 
-TOOLS = ("navigate", "search", "query", "action", "task", "fill", "click", "show_results")
+TOOLS = ("navigate", "search", "query", "action", "task", "fill", "click", "show_results",
+         "scroll", "close")
+SCROLL_TO = ("up", "down", "left", "right", "top", "bottom")
 
 PARAM_TYPES = ("string", "number", "date", "enum", "boolean", "id")
 
@@ -268,6 +270,11 @@ def validate_call(manifest: dict, context: dict, tool: str, args: dict) -> str |
     elif tool == "search":
         if not find(manifest, "search", args.get("type", "")):
             return f"no search type {args.get('type')!r}"
+    elif tool == "scroll":
+        if args.get("to") not in (None, "", *SCROLL_TO):
+            return f"\"to\" must be one of {', '.join(SCROLL_TO)}"
+        if not args.get("to") and not str(args.get("target") or "").strip():
+            return 'scroll needs "to" or "target"'
     elif tool in ("fill", "click"):
         pool = context.get("fields" if tool == "fill" else "buttons", [])
         if not any(x.get("ref") == args.get("ref") for x in pool):

@@ -1,6 +1,6 @@
 /** The built-in mic button and command panel, isolated from the app's styles. */
 
-import { WIDGET_ATTR } from "./dom";
+import { openDialog, WIDGET_ATTR } from "./dom";
 import type { ListenMode, SearchResult, State, TaskResult } from "./types";
 
 const MIC = `<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg>`;
@@ -138,7 +138,7 @@ export class Widget {
     input.addEventListener("keydown", (e) => {
       e.stopPropagation();                       // the app's own shortcuts stay out of it
       if (e.key === "Enter") send();
-      if (e.key === "Escape") this.close();
+      if (e.key === "Escape") { e.preventDefault(); this.close(); }   // not the page's popup
     });
     this.$(".send").onclick = send;
     this.$(".row .mic").onclick = () => this.on.mic();
@@ -149,7 +149,35 @@ export class Widget {
     this.$(".fab").addEventListener("contextmenu", (e) => { e.preventDefault(); this.toggle(); });
     (this.$(".mode") as HTMLSelectElement).onchange = (e) =>
       this.on.mode((e.target as HTMLSelectElement).value as ListenMode);
-    document.body.appendChild(this.host);
+    // Clicks and focus in the panel are no business of the page, such as "close on outside click".
+    for (const type of ["click", "pointerdown", "pointerup", "mousedown", "mouseup", "focusin", "focusout"]) {
+      this.host.addEventListener(type, (e) => e.stopPropagation());
+    }
+    if (typeof this.host.showPopover === "function") {
+      this.host.popover = "manual";                  // the top layer: above any popup of the page
+      this.host.style.cssText = "position:fixed;inset:auto;width:0;height:0;margin:0;padding:0;border:0;"
+        + "background:transparent;overflow:visible";
+    }
+    this.rehome();
+    this.watch.observe(document.documentElement, { childList: true, subtree: true, attributes: true,
+      attributeFilter: ["open", "aria-modal", "role", "style", "class", "hidden", "aria-hidden", "inert"] });
+  }
+
+  private due = 0;
+  private watch = new MutationObserver(() => {
+    this.due ||= window.setTimeout(() => { this.due = 0; this.rehome(); }, 60);
+  });
+
+  /** A popup that blocks the page must not block the panel: while one is open, live inside it. */
+  private rehome(): void {
+    this.host.removeAttribute("inert");               // popup libraries switch off everything beside them
+    this.host.removeAttribute("aria-hidden");
+    const home = openDialog() || document.body;
+    if (this.host.parentElement === home) return;
+    const typing = this.root.activeElement as HTMLElement | null;
+    home.appendChild(this.host);
+    if (this.host.popover) this.host.showPopover();
+    typing?.focus();
   }
 
   open(): void { this.$(".panel").classList.add("open"); }
@@ -304,5 +332,5 @@ export class Widget {
     setTimeout(() => t.remove(), 7000);
   }
 
-  destroy(): void { this.host.remove(); }
+  destroy(): void { this.watch.disconnect(); clearTimeout(this.due); this.host.remove(); }
 }

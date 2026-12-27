@@ -146,6 +146,15 @@ DATE_WORDS = re.compile(
     r"आज|कल|परसों|दिन|हफ्त|हफ़्त|सप्ताह|महीन|साल|વार|આજ|કાલ|દિવસ|અઠવાડિ|મહિન|વર્ષ", re.I)
 
 
+def _period_note(text: str, today: date) -> str:
+    """Models miscount "last quarter" or "last week"; the period said is worked out here."""
+    found = intents.find_dates(intents.tokenize(text), today)
+    if not found:
+        return ""
+    start, end, label = found
+    return f"\n(The period they said, {label}, is {start.isoformat()} to {end.isoformat()}.)"
+
+
 def unsaid_dates(manifest: dict, tool: str, args: dict, text: str, today: date) -> list[str]:
     """Optional dates of an action that the person said nothing about. Models like to fill
     these in, and a made-up due date is easy to miss in the question."""
@@ -227,6 +236,10 @@ def system_prompt(manifest: dict, today: date) -> str:
         "and buttons of the current screen, when no function fits. For fields with options, the "
         'value is the option\'s name; for checkboxes "on" or "off"; dates YYYY-MM-DD. Add enter '
         "only for a search box without a button. Refs in [brackets] belong to that table row.",
+        '- scroll {"to": "up"|"down"|"left"|"right"|"top"|"bottom", "target": text} moves the view; '
+        '"target" alone brings that heading or section into view. The screen you are shown is already '
+        "complete, so never scroll just to read it.",
+        '- close {}: close the popup or dialog that is open, without agreeing to anything.',
         '- show_results {"title": text, "items": [{"title":..., "screen":..., "params":...}]}: '
         "let the person pick one of several matches.",
         *([f'- {retrieval.TOOL} {{"words": text}}: this app is large, and only what seems to fit is '
@@ -526,6 +539,12 @@ class Planner:
     # -- instant path ----------------------------------------------------------
     def _run_fast(self, m: intents.Match) -> Generator[Step, Any, Outcome]:
         c = m.calls[0]
+        if m.kind == "page":
+            r = yield Step("call", c["tool"], c["args"])
+            if r.get("ok"):
+                return Outcome(True, m.say, "fast", 1)
+            doing = "scroll" if c["tool"] == "scroll" else "close it"
+            return Outcome(False, f"I couldn't {doing}: {r.get('error')}", "fast", 1, reason=_why(r))
         if m.kind == "navigate":
             r = yield Step("call", c["tool"], c["args"])
             if r.get("ok"):
@@ -575,7 +594,7 @@ class Planner:
             messages.append({"role": "assistant",
                              "content": json.dumps({"say": answered, "calls": [], "done": True})})
         messages.append({"role": "user", "content":
-                         f"Request: {text}\nCurrent screen: {describe_screen(context)}"})
+                         f"Request: {text}{_period_note(text, today)}\nCurrent screen: {describe_screen(context)}"})
         total_calls = 0
         doubted = False
         names = Names()

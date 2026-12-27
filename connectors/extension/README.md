@@ -116,3 +116,11 @@ browsers can pretend to be the extension.
 | `src/popup.ts`, `src/options.ts` | the extension's own pages | the switch, the settings |
 
 The tests (`tests/browser/test_extension.py`) need Edge.
+
+## Scrolling and pop-ups
+
+These work on any page, at once and without a language model: "scroll down" (or up, left, right,
+"a little"), "go to the bottom", "scroll down in the table", "scroll to payment details", and
+"close the popup". The voice panel stays usable while a pop-up is open. Closing never agrees to
+anything: it presses the pop-up's × or "No thanks", or presses Escape. A browser's own
+`alert()` or `confirm()` box freezes the page, so it has to be answered by hand.

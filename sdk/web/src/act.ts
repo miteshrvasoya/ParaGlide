@@ -1,6 +1,6 @@
 /** Using the controls of a page the way a person would, so any framework notices. */
 
-import { clean, disabled, findAll, isSecret, labelOf, settle, visible } from "./dom";
+import { clean, disabled, findAll, isSecret, labelOf, openDialog, settle, visible } from "./dom";
 import { isOn, onlyLooks, radiosOf } from "./read";
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -147,4 +147,82 @@ export async function fill(el: HTMLElement, value: string, enter = false): Promi
   }
   await settle(60, 1000, el);
   if (key(el, "Enter") && form) form.requestSubmit();
+}
+
+const DISMISS = /^(×|✕|✖|x|close( (dialog|popup|window|modal|banner|this))?|dismiss)$/i;
+const DECLINE = /^(no,? thanks|not now|maybe later|skip( for now)?|cancel|got it)$/i;
+
+/** Close the popup in the way that agrees to nothing: its ×, a "No thanks", or Escape. */
+export async function closeDialog(): Promise<void> {
+  const d = openDialog();
+  if (!d) throw new Error("there's no popup open");
+  const buttons = findAll("button, [role=button], a, input[type=button]", d).filter((b) => visible(b) && !disabled(b));
+  const named = (words: RegExp) => buttons.find((b) => words.test(labelOf(b).trim()));
+  const way = named(DISMISS) || named(DECLINE);
+  if (way) press(way);
+  else if (d.tagName === "DIALOG") {
+    if (d.dispatchEvent(new Event("cancel", { cancelable: true }))) (d as HTMLDialogElement).close();
+  } else key(d, "Escape");
+  await settle(200, 2000);
+  if (openDialog() === d) throw new Error("it didn't close; it may need you to choose something");
+}
+
+const REGIONS: Record<string, string> = {
+  table: "table, [role=table], [role=grid]", list: "ul, ol, [role=list], [role=listbox]",
+  sidebar: "aside, nav, [role=complementary], [role=navigation]", menu: "nav, [role=menu], [role=navigation]",
+};
+
+function scrolls(el: Element, sideways: boolean): boolean {
+  const style = (el.ownerDocument.defaultView || window).getComputedStyle(el);
+  return /auto|scroll|overlay/.test(sideways ? style.overflowX : style.overflowY)
+    && (sideways ? el.scrollWidth - el.clientWidth : el.scrollHeight - el.clientHeight) > 8;
+}
+
+/** What "scroll" means here: the popup's or region's own scrolling part, else the page, else the
+ *  biggest part of the page that scrolls (apps often scroll a panel rather than the page). */
+function scroller(within: HTMLElement | undefined, sideways: boolean): HTMLElement | undefined {
+  const page = document.scrollingElement as HTMLElement;
+  const room = sideways ? page.scrollWidth - innerWidth : page.scrollHeight - innerHeight;
+  if (!within && room > 8 && !/hidden|clip/.test(getComputedStyle(document.body).overflow)) return page;
+  const area = (e: Element) => e.clientWidth * e.clientHeight;
+  const best = findAll("*", within || document.body).filter((e) => scrolls(e, sideways) && visible(e))
+    .sort((a, b) => area(b) - area(a))[0];
+  if (best) return best;
+  for (let e = within?.parentElement; e; e = e.parentElement) if (scrolls(e, sideways)) return e;
+  return within && room > 8 ? page : undefined;
+}
+
+/** The part of the screen the person named: "table", or a heading such as "payment details". */
+function place(target: string): HTMLElement | undefined {
+  const want = same(target).replace(/^the | (section|part|area)$/g, "");
+  const d = openDialog();
+  const root = d || document.body;
+  if (REGIONS[want]) return findAll(REGIONS[want], root).filter(visible)[0];
+  const titled = findAll("h1, h2, h3, h4, h5, h6, legend, caption, [role=heading], section[aria-label], "
+    + "[role=region][aria-label], th, label, button, a", root).filter(visible);
+  return pick(titled, (e) => clean(e.getAttribute("aria-label") || e.textContent, 80), want);
+}
+
+export async function scroll(to?: string, target?: string, little = false): Promise<void> {
+  const named = target ? place(target) : undefined;
+  if (target && !named) throw new Error(`I can't see "${target}" on this screen`);
+  if (!to) {
+    if (!named) throw new Error("scroll where?");
+    named.scrollIntoView({ block: "start", behavior: "instant" });
+    await settle(150, 1500);
+    return;
+  }
+  const sideways = to === "left" || to === "right";
+  const box = scroller(named || openDialog(), sideways);
+  if (!box) throw new Error("there's nothing more to scroll here");
+  const size = sideways ? box.clientWidth : Math.min(box.clientHeight, innerHeight);
+  const step = size * (little ? 0.35 : 0.8);
+  const before = sideways ? box.scrollLeft : box.scrollTop;
+  const goal = to === "top" ? 0 : to === "bottom" ? box.scrollHeight
+    : before + (to === "up" || to === "left" ? -step : step);
+  box.scrollTo({ [sideways ? "left" : "top"]: goal, behavior: "instant" });
+  if (Math.abs((sideways ? box.scrollLeft : box.scrollTop) - before) < 2) {
+    throw new Error(`it's already at the ${to === "down" || to === "bottom" ? "bottom" : to === "up" ? "top" : to + " end"}`);
+  }
+  await settle(150, 2500);                          // lists that load more when you reach the end
 }

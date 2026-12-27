@@ -58,6 +58,7 @@ CLAUSE = {"that", "which", "who", "whose", "where", "are", "is", "was", "were", 
 COMPARE = {"above", "below", "under", "more", "less", "greater", "than", "between", "before",
            "after", "until", "till", "highest", "lowest", "biggest", "smallest"}
 FIND = {"find", "search", "lookup", "look", "where", "is", "for"} | lang.FIND
+ASKING_FOR = {"find", "search", "lookup", "look", "check", "where"} | lang.FIND
 KEEP_APOSTROPHE = {"what's", "let's", "it's", "who's", "how's", "where's", "that's", "there's"}
 # Words that say nothing about which screen or question is meant, in an app's own titles and
 # keywords too ("when is my sip", "Holding in a stock"): they must not win a match.
@@ -423,8 +424,11 @@ def _fill_params(spec: dict, toks: list[Tok], today: date, words_used: set[str],
         if not (t.owner or marked) or not _nameable(t, words_used):
             continue
         first = i
-        while first and _nameable(toks[first - 1], words_used):
+        while (first and _nameable(toks[first - 1], words_used)
+               and toks[first - 1].low not in ASKING_FOR):     # "find Asha's": "find" isn't the name
             first -= 1
+        if first and toks[first - 1].low in ASKING_FOR and not toks[first - 1].used:
+            toks[first - 1].used = "filler"
         free = [p for p in strings if p not in params]
         if len(strings) != 1 or not free:
             return None
@@ -554,12 +558,52 @@ def _asking_make(toks: list[Tok], text: str) -> set[str]:
     return {"make"} if asking else set()
 
 
+_POLITE = re.compile(r"^(?:(?:please|pls|ok|okay|hey|um+|uh|can you|could you|now|just) )+|(?: (?:please|now))+$")
+_THING = r"(?:pop ?up|popup|dialog(?:ue)?|modal|window|box|banner|message)"
+_CLOSE = re.compile(rf"(?:close|dismiss)(?: (?:it|this|that))?(?: (?:the|this|that))?(?: {_THING})?"
+                    rf"|(?:cancel|remove) (?:the|this|that) {_THING}")
+_STEP = re.compile(r"(?:(?:scroll|page|go|move)(?: the (?:page|screen|view))?(?: further| more)? (up|down)"
+                   r"|scroll(?: the (?:page|screen|view))?(?: further| more)? (left|right))"
+                   r"( (?:a (?:little(?: bit)?|bit)|slightly))?(?: more| further| again)?"
+                   r"(?: (?:in|on) (?:the )?(table|list|sidebar|menu|page))?")
+_END = re.compile(r"(?:scroll|go|jump|move)(?: all the way)?(?: back)? to (?:the )?(top|bottom|end)"
+                  r"(?: of (?:the |this )?(?:page|screen|(table|list|sidebar|menu)))?")
+_TO = re.compile(r"scroll(?: down| up)? to (?:the )?(.{2,60})")
+
+
+def _on_the_page(text: str) -> Match | None:
+    """Scrolling and closing a popup: they change nothing, whatever the app."""
+    said = " ".join(re.sub(r"[^a-z0-9' ]+", " ", text.lower().replace("-", " ")).split())
+    said = _POLITE.sub("", said)
+
+    def made(tool: str, args: dict, say: str) -> Match:
+        return Match("page", [{"tool": tool, "args": args}], say, {}, {})
+
+    if _CLOSE.fullmatch(said):
+        return made("close", {}, "Closed.")
+    if m := _STEP.fullmatch(said):
+        args = {"to": m[1] or m[2]}
+        if m[3]:
+            args["amount"] = "little"
+        if m[4] and m[4] != "page":
+            args["target"] = m[4]
+        return made("scroll", args, f"Scrolling {args['to']}.")
+    if m := _END.fullmatch(said):
+        to = "top" if m[1] == "top" else "bottom"
+        return made("scroll", {"to": to, **({"target": m[2]} if m[2] else {})}, f"Going to the {to}.")
+    if m := _TO.fullmatch(said):
+        return made("scroll", {"target": m[1]}, f"Scrolling to {m[1]}.")
+    return None
+
+
 def match(text: str, manifest: dict, today: date | None = None) -> Match | None:
     """Understand a request instantly, or return None to let the model handle it."""
     today = today or date.today()
     toks = tokenize(text)
     if not toks:
         return None
+    if found := _on_the_page(text):
+        return found
     lows = {t.low for t in toks}
     if lows & (CHANGE_WORDS - _filter_words(manifest) - _asking_make(toks, text)):
         return None

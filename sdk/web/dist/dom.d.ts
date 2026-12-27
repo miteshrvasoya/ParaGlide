@@ -9,6 +9,8 @@ export declare function hasSize(el: Element): boolean;
 /** The element around this one, also out of a shadow root or a frame. */
 export declare function parentOf(el: Element): Element | null;
 export declare function visible(el: Element): boolean;
+/** The open popup that blocks the rest of the page, if any. */
+export declare function openDialog(): HTMLElement | undefined;
 export declare function disabled(el: Element): boolean;
 /** The elements to visit inside this one, including shadow roots, slots and frames. */
 export declare function childrenOf(el: Element): Node[];

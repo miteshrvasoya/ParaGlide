@@ -1,7 +1,7 @@
 /** Reading the current screen: fields, buttons, tables and text. Never screenshots,
  *  never secrets, never what is hidden. */
 
-import { childrenOf, clean, disabled, findAll, hasSize, isSecret, isSecretName, labelOf, nearby, refFor,
+import { childrenOf, clean, disabled, findAll, hasSize, isSecret, isSecretName, labelOf, nearby, openDialog, refFor,
   skipped, styleOf, textOf, visible } from "./dom";
 
 export interface Field {
@@ -28,15 +28,6 @@ const SIDE = "nav, aside, header, footer, [role=navigation], [role=banner], [rol
 interface Place {
   main: boolean; hidden: boolean; inTable: boolean; pointer: boolean; heading: string;
   group?: string; row?: string; at?: [number, number]; columns?: string[]; column?: string;
-}
-
-/** The open dialog that blocks the rest of the page, if any. */
-function openDialog(): HTMLElement | undefined {
-  return findAll("dialog, [role=dialog], [role=alertdialog]").filter((d) => {
-    let modal = d.getAttribute("aria-modal") === "true" || d.getAttribute("role") === "alertdialog";
-    try { modal = modal || d.matches("dialog:modal"); } catch { /* old browser */ }
-    return modal && visible(d);
-  }).pop();
 }
 
 /** Does sending this form only look something up? */
