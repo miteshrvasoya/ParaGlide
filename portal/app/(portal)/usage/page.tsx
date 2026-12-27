@@ -4,6 +4,7 @@ import { Chart, ChartTable, Legend } from "@/components/Chart";
 import { Tiles } from "@/components/Tiles";
 import { usePortal, useSummary } from "@/components/data";
 import { Facts } from "@/components/Facts";
+import { Busiest, Failing, SpokenAndTyped, TimeSaved } from "@/components/Insights";
 import { Card, Empty, Meter, Ranges, Table } from "@/components/ui";
 import { number, percent, tz, time, times } from "@/lib/format";
 import { PATHS, thing, KINDS } from "@/lib/why";
@@ -38,6 +39,9 @@ export default function Usage() {
         {!d ? <Empty>Loading…</Empty> : asTable ? <ChartTable d={d} /> : <Chart d={d} />}
       </Card>
 
+      {d && <Busiest d={d} />}
+      {d && <div className="grid2"><SpokenAndTyped d={d} /><TimeSaved d={d} /></div>}
+
       <div className="grid2">
         <Card title="Plan">
           {used === null ? <Empty>This server isn't counting usage.</Empty> : (
@@ -68,6 +72,8 @@ export default function Usage() {
             thing(u), u.target ? KINDS[u.kind] : "–", number(u.count), number(u.worked), number(u.failed), number(u.cancelled)])} />
         )}
       </Card>
+
+      {d && <Failing d={d} />}
 
       <Card title="Worth knowing">
         {d ? <Facts d={d} /> : <Empty>Loading…</Empty>}

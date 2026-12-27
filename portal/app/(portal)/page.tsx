@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useEffect } from "react";
 import { Chart, Legend } from "@/components/Chart";
 import { FailureList } from "@/components/FailureList";
+import { TimeSaved } from "@/components/Insights";
 import { Tiles } from "@/components/Tiles";
 import { usePortal, useSummary } from "@/components/data";
 import { Bars, Card, Empty, Meter } from "@/components/ui";
@@ -64,6 +65,8 @@ export default function Overview() {
       <Card title="Commands per day" aside={<Legend />}>
         {d ? <Chart d={d} /> : <Empty>Loading…</Empty>}
       </Card>
+
+      {d && d.totals.commands > 0 && <TimeSaved d={d} />}
 
       <div className="grid2">
         <Card title="This month" aside={<Link href="/usage" className="small">All usage</Link>}>

@@ -27,6 +27,11 @@ CANCELLED = {"declined", "stopped", "unanswered", "page_closed"}
 FAILED = {"paused", "over_limit", "model_down", "unable", "not_understood", "confused", "gave_up", "app_error", "server_error",
           "too_many", "too_long", "speech_busy", "speech_failed", "misheard"}
 # Also possible, on commands that worked: nothing_found, words_only.
+
+# For "time saved": a rough guess of the seconds each would take by hand (finding the menu, the
+# filters, the button). Only worked commands count, less the time AirHail itself took. The portal
+# shows these figures next to the total, so nobody takes it for a measurement.
+BY_HAND = {"screen": 10, "search": 15, "query": 30, "action": 45, "task": 30, "page": 15}
 # "unheard" is a recording without speech. It isn't a command and isn't in the success rate.
 
 def result_of(ok: bool, reason: str) -> str:
@@ -167,6 +172,10 @@ class Stats:
         reasons, notes, people = Counter(), Counter(), set()
         voice = 0
         speeds, used = defaultdict(list), defaultdict(Counter)
+        hours = [{"worked": 0, "failed": 0, "cancelled": 0} for _ in range(24)]
+        weekdays = [{"worked": 0, "failed": 0, "cancelled": 0} for _ in range(7)]
+        inputs = {True: [], False: []}              # spoken or typed -> (result, ms)
+        saved, helped = 0.0, 0
         for at, result, reason, path, spoken, ms, who, kind, target in rows:
             if result == "unheard":
                 notes["unheard"] += 1
@@ -174,7 +183,13 @@ class Stats:
             people.add(who)
             buckets[min(len(buckets) - 1, int((at - start) // step))][result] += 1
             voice += spoken
+            hours[int((at + tz) // 3600 % 24)][result] += 1
+            weekdays[int(((at + tz) // DAY + 3) % 7)][result] += 1          # Monday first
+            inputs[bool(spoken)].append((result, ms))
             if result == "worked":
+                if kind in BY_HAND and ms is not None and reason not in ("nothing_found", "words_only"):
+                    saved += max(0, BY_HAND[kind] - ms / 1000)
+                    helped += 1
                 if ms is not None:
                     speeds[path].append(ms)
                 if reason:
@@ -200,6 +215,12 @@ class Stats:
                       "failed": c["failed"], "cancelled": c["cancelled"]}
                      for (k, t), c in sorted(used.items(), key=lambda x: -sum(x[1].values()))[:10]],
             "recent": [dict(zip(("at", "reason", "voice", "kind", "target", "text"), r)) for r in recent],
+            "input": {"voice": _totals(inputs[True]), "typed": _totals(inputs[False])},
+            "hours": hours, "weekdays": weekdays,
+            "failing": [{"kind": k, "target": t, "failed": c["failed"], "count": sum(c.values())}
+                        for (k, t), c in sorted(used.items(), key=lambda x: (-x[1]["failed"], -sum(x[1].values())))
+                        if c["failed"]][:10],
+            "saved": {"seconds": round(saved), "commands": helped, "by_hand": BY_HAND},
         }
 
 

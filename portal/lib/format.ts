@@ -3,6 +3,8 @@ export const percent = (x: number | null | undefined) =>
   x === null || x === undefined ? "–" : `${x === 1 ? 100 : Math.min(99.9, x * 100).toFixed(x > 0.995 ? 1 : 0)}%`;
 export const time = (ms: number | null | undefined) =>
   ms === null || ms === undefined ? "–" : ms < 950 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`;
+export const duration = (seconds: number) =>
+  seconds < 90 ? `${seconds} s` : seconds < 5400 ? `${Math.round(seconds / 60)} min` : `${(seconds / 3600).toFixed(1)} h`;
 export const times = (n: number, one: string, many = one + "s") => `${number(n)} ${n === 1 ? one : many}`;
 export const when = (at: number, how: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) =>
   new Date(at * 1000).toLocaleString(undefined, how);

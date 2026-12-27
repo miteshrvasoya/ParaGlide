@@ -56,6 +56,27 @@ ORDER = {"say": "Creating.", "done": True, "calls": [{"tool": "action", "args": 
 
 
 # -- what is counted ---------------------------------------------------------------
+def test_voice_and_typed_hours_weekdays_failures_and_time_saved():
+    monday = 1_767_571_200.0                                  # 2026-01-05 00:00 UTC, a Monday
+    stats = Stats(Database(), clock=lambda: monday + 12 * 3600)
+    add = lambda hour, ok, why="", **kw: stats.record(KEY, "a", ok, why, at=monday + hour * 3600, **kw)
+    add(1, True, voice=True, ms=2000, kind="screen", target="Stock")
+    add(1, False, "app_error", voice=True, ms=900, kind="action", target="Record payment")
+    add(9, True, voice=False, ms=60_000, kind="screen", target="Stock")            # slower than by hand
+    add(9, True, "nothing_found", voice=False, ms=100, kind="search")              # saved nobody anything
+    add(9, False, "declined", voice=False, kind="action", target="Record payment")
+    with server(stats=stats):
+        d = stats.summary(KEY, 1, tz_minutes=60)
+    assert d["input"]["voice"]["commands"] == 2 and d["input"]["voice"]["rate"] == 0.5
+    assert d["input"]["typed"]["commands"] == 3 and d["input"]["typed"]["rate"] == 1
+    assert d["hours"][2] == {"worked": 1, "failed": 1, "cancelled": 0}       # 01:00 UTC is 02:00 there
+    assert d["hours"][10] == {"worked": 2, "failed": 0, "cancelled": 1}
+    assert d["weekdays"][0] == {"worked": 3, "failed": 1, "cancelled": 1}
+    assert d["failing"] == [{"kind": "action", "target": "Record payment", "failed": 1, "count": 2}]
+    assert (d["saved"]["seconds"], d["saved"]["commands"]) == (8, 2)        # 10-2, and nothing for the slow one
+
+
+
 def test_worked_failed_and_not_understood():
     with server() as c:
         with connect(c) as ws:

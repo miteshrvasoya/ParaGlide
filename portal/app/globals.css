@@ -67,7 +67,7 @@ label { font-size: 13px; font-weight: 600; display: block; margin-bottom: 4px; }
 .card > h2 + *, .card > .head + * { margin-top: 12px; }
 .head { display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
-.tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 16px; }
 .tile .value { font-size: 30px; font-weight: 650; line-height: 1.25; font-variant-numeric: tabular-nums; }
 .tile > * + * { margin-top: 2px; }
 .badge { font-size: 12px; border: 1px solid var(--line); border-radius: 10px; padding: 0 9px; color: var(--soft); white-space: nowrap; }
@@ -92,6 +92,7 @@ label { font-size: 13px; font-weight: 600; display: block; margin-bottom: 4px; }
 
 table { border-collapse: collapse; width: 100%; font-size: 14px; }
 th, td { text-align: left; padding: 8px 14px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+td.num { white-space: nowrap; }
 th { font-weight: 500; color: var(--soft); font-size: 13px; }
 tr:last-child td { border-bottom: 0; }
 th.num, td.num { text-align: right; padding-right: 0; padding-left: 14px; }
@@ -121,6 +122,14 @@ pre { margin: 0; padding: 14px 16px; background: var(--code); border-radius: 10p
 .tip { position: absolute; pointer-events: none; background: var(--card); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 16px #0003;
   padding: 8px 12px; font-size: 13px; z-index: 5; white-space: nowrap; }
 .tip strong { display: block; }
+.rows { list-style: none; display: grid; gap: 6px; margin-top: 10px; }
+.rows li { display: grid; grid-template-columns: 76px 1fr 44px; gap: 10px; align-items: center; border-radius: 6px; }
+.rows li:hover, .rows li:focus-visible { background: var(--hover); }
+.rows .track { display: flex; gap: 2px; height: 12px; }
+.rows .track i { min-width: 2px; }
+.rows .track i:last-child { border-radius: 0 4px 4px 0; }
+.rows .num { text-align: right; font-variant-numeric: tabular-nums; }
+.rows .worked { background: var(--worked); } .rows .cancelled { background: var(--cancelled); } .rows .failed { background: var(--failed); }
 .legend { list-style: none; display: flex; gap: 4px 16px; flex-wrap: wrap; font-size: 13px; color: var(--soft); }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; }
 i.worked { background: var(--worked); } i.cancelled { background: var(--cancelled); } i.failed { background: var(--failed); }

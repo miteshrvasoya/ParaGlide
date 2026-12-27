@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Chart, Legend } from "@/components/Chart";
 import { FailureList } from "@/components/FailureList";
+import { Busiest, SpokenAndTyped, TimeSaved, TimeSavedTile } from "@/components/Insights";
 import { usePortal, useSummary } from "@/components/data";
 import { Bars, Card, Empty, Meter, Ranges, Tile } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -33,6 +34,7 @@ export default function MyOverview() {
         <Tile name="Commands" value={d ? number(d.totals.commands) : "–"} lines={[d && d.totals.voice > 0 && `${percent(d.totals.voice / Math.max(1, d.totals.commands))} spoken`]} />
         <Tile name="Success rate" value={d ? percent(d.totals.rate) : "–"} />
         <Tile name="Typical time" value={d ? time(d.totals.typical_ms) : "–"} />
+        <TimeSavedTile d={d} />
         <Tile name="Sites on" value={on === null ? "–" : number(on)} lines={[<Link key="s" href="/me/sites">See your sites</Link>]} />
       </section>
       <Card title={d?.step === 3600 ? "Commands per hour" : "Commands per day"} aside={<Legend />}>
@@ -48,6 +50,8 @@ export default function MyOverview() {
           {d ? <FailureList d={d} limit={5} /> : <Empty>Loading…</Empty>}
         </Card>
       </div>
+      {d && <Busiest d={d} />}
+      {d && <div className="grid2"><SpokenAndTyped d={d} /><TimeSaved d={d} /></div>}
       <Card title="This month">
         {used === null ? <Empty>This server isn't counting usage.</Empty> : (
           <div className="stack">

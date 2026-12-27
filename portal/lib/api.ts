@@ -74,6 +74,8 @@ export interface Totals {
   typical_ms: number | null; slow_ms: number | null; people: number; voice: number;
   unheard?: number; words_only?: number; nothing_found?: number;
 }
+export interface Outcomes { worked: number; failed: number; cancelled: number }
+export type InputTotals = Pick<Totals, "commands" | "worked" | "failed" | "cancelled" | "rate" | "typical_ms">;
 export interface Summary {
   key: string; signed: boolean; on: boolean; days: number; step: number; sample: boolean; keep_days: number;
   keeps_text: boolean; text_days: number; first: number | null; monthly_limit: number;
@@ -82,6 +84,11 @@ export interface Summary {
   reasons: { result: string; reason: string; count: number }[];
   used: { kind: string; target: string; count: number; worked: number; failed: number; cancelled: number }[];
   recent: { at: number; reason: string; voice: number; kind: string; target: string; text: string | null }[];
+  input: { voice: InputTotals; typed: InputTotals };
+  hours: Outcomes[];                 // 24, by the viewer's own clock
+  weekdays: Outcomes[];              // 7, Monday first
+  failing: { kind: string; target: string; failed: number; count: number }[];
+  saved: { seconds: number; commands: number; by_hand: Record<string, number> };
 }
 
 export interface PublicConfig { signup: boolean; free_limit: number; may_skip_tokens: boolean; kinds?: Kind[] }
