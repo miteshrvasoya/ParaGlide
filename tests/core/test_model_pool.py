@@ -79,3 +79,78 @@ def test_backup_is_created_once_and_only_when_needed():
     [t.start() for t in threads]
     [t.join() for t in threads]
     assert made == [1]
+
+
+class Slow(Model):
+    """Answers only when let go."""
+    def __init__(self, name):
+        super().__init__(name)
+        self.go = threading.Event()
+
+    def chat(self, messages, max_tokens, retries):
+        self.calls += 1
+        self.go.wait(5)
+        return self.name
+
+
+def hedging(*models, seconds=0.05):
+    return ModelPool([(m.name, lambda m=m: m) for m in models], log=lambda s: None, hedge=seconds)
+
+
+def test_a_slow_model_gets_company_and_the_first_reply_wins():
+    a, b = Slow("a"), Model("b")
+    try:
+        assert hedging(a, b).chat([]) == "b"
+        assert a.calls == b.calls == 1
+    finally:
+        a.go.set()
+
+
+def test_a_quick_model_is_asked_alone():
+    a, b = Model("a"), Model("b")
+    assert hedging(a, b, seconds=2).chat([]) == "a" and b.calls == 0
+
+
+def test_the_slow_model_still_wins_if_the_backup_fails():
+    a, b = Slow("a"), Model("b", broken=True)
+    threading.Timer(0.3, a.go.set).start()
+    assert hedging(a, b).chat([]) == "a" and b.calls == 1
+
+
+def test_only_one_backup_is_asked_however_slow():
+    a, b, c = Slow("a"), Slow("b"), Model("c")
+    threading.Timer(0.3, a.go.set).start()
+    try:
+        assert hedging(a, b, c).chat([]) == "a" and c.calls == 0
+    finally:
+        b.go.set()
+
+
+def test_without_hedging_a_slow_model_is_waited_for():
+    a, b = Slow("a"), Model("b")
+    threading.Timer(0.2, a.go.set).start()
+    assert hedging(a, b, seconds=0).chat([]) == "a" and b.calls == 0
+
+
+def test_an_error_that_is_not_the_models_is_passed_on():
+    class Bug(Model):
+        def chat(self, messages, max_tokens, retries):
+            raise KeyError("oops")
+    with pytest.raises(KeyError):
+        hedging(Bug("a"), Model("b")).chat([])
+
+
+def test_warming_up_is_not_repeated_at_once():
+    class Warm(Model):
+        warmed = 0
+
+        def warm_up(self):
+            self.warmed += 1
+    a, b, c = Warm("a"), Warm("b"), Warm("c")
+    p, now = pool(a, b, c)
+    p.warm_up()
+    p.warm_up()
+    assert (a.warmed, b.warmed, c.warmed) == (1, 1, 0)
+    now[0] = 31
+    p.warm_up()
+    assert a.warmed == 2 and a.calls == 0

@@ -9,6 +9,7 @@ users don't wait for it too. After the rest it's tried again by itself.
 
 from __future__ import annotations
 
+import queue
 import threading
 import time
 from typing import Callable
@@ -21,9 +22,10 @@ class ModelPool:
     MAX_REST = 300.0            # doubled on each failure in a row, up to this
     GONE_REST = 3600.0          # the model or key was refused (401, 403, 404)
     DEADLINE = 15.0             # stop trying further models for one request after this
+    WARM_EVERY = 30.0           # don't reopen the connections more often than this
 
     def __init__(self, makers: list[tuple[str, Callable[[], object]]], log=print,
-                 clock: Callable[[], float] = time.monotonic):
+                 clock: Callable[[], float] = time.monotonic, hedge: float = 0.0):
         """makers: (label, function that creates the client), best first. Clients are
         created on first use, because creating one may call the provider."""
         self._makers = makers
@@ -34,6 +36,8 @@ class ModelPool:
         self._creating = threading.Lock()
         self._log = log
         self._clock = clock
+        self.hedge = hedge            # seconds to wait before also asking the next model; 0 = never
+        self._warmed: float | None = None
 
     def describe(self) -> str:
         return ", ".join(label for label, _ in self._makers)
@@ -75,18 +79,71 @@ class ModelPool:
             self._failures.pop(i, None)
             self._rest_until.pop(i, None)
 
+    def warm_up(self) -> None:
+        """Open the connections to the model and its backup now, so a command doesn't wait for it.
+        Cheap to call often: it does nothing if it did this a moment ago. Nothing is asked."""
+        with self._lock:
+            now = self._clock()
+            if self._warmed is not None and now - self._warmed < self.WARM_EVERY:
+                return
+            self._warmed = now
+        for i in self._order()[:2]:
+            try:
+                getattr(self._client(i), "warm_up", lambda: None)()
+            except LLMError:
+                pass                      # the next real request will say what is wrong
+
     def chat(self, messages: list[dict]) -> str:
-        start = self._clock()
-        last: Exception | None = None
-        for i in self._order():
-            if last and self._clock() - start > self.DEADLINE:
-                break
+        """The first good reply. A model that fails moves the request on to the next one. With
+        `hedge` set, a model that is only slow gets company: after that many seconds the next
+        working one is asked too, and whichever answers first wins."""
+        order = self._order()
+        replies: queue.Queue = queue.Queue()
+
+        def ask(i: int) -> None:
             try:
                 reply = self._client(i).chat(messages, max_tokens=800, retries=0)
             except LLMError as e:
-                last = e
                 self._failed(i, e)
+                replies.put((False, e))
+            except Exception as e:        # not the model's fault: hand it to the caller
+                replies.put((False, e))
+            else:
+                self._worked(i)
+                replies.put((True, reply))
+
+        def launch() -> None:
+            nonlocal asked, waiting
+            threading.Thread(target=ask, args=(order[asked],), daemon=True).start()
+            asked += 1
+            waiting += 1
+
+        start = self._clock()
+        asked = waiting = 0
+        hedged = not self.hedge
+        last: Exception = LLMError("No language model is set up.")
+        if order:
+            launch()
+        while waiting:
+            may_hedge = not hedged and asked < len(order) and self._working(order[asked])
+            try:
+                ok, value = replies.get(timeout=self.hedge if may_hedge else None)
+            except queue.Empty:
+                hedged = True
+                self._log(f"  model {self._makers[order[asked - 1]][0]} is slow; asking "
+                          f"{self._makers[order[asked]][0]} too")
+                launch()
                 continue
-            self._worked(i)
-            return reply
-        raise last or LLMError("No language model is set up.")
+            waiting -= 1
+            if ok:
+                return value
+            if not isinstance(value, LLMError):
+                raise value
+            last = value
+            if not waiting and asked < len(order) and self._clock() - start <= self.DEADLINE:
+                launch()
+        raise last
+
+    def _working(self, i: int) -> bool:
+        with self._lock:
+            return self._rest_until.get(i, 0) <= self._clock()

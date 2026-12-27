@@ -257,6 +257,7 @@ Chrome and Edge block the connection or ask the user first; give both the same r
 | `AIRHAIL_LOG_SPEECH` | `1` writes what people say, and the replies, to the log. Off by default |
 | `GEMINI_API_KEY` or `OPENROUTER_API_KEY` | the language model for commands the instant matcher can't handle |
 | `AIRHAIL_SERVER_PROVIDER`, `AIRHAIL_SERVER_MODEL` | pin a provider or model. By default, Gemini uses its newest `flash-lite` model, with older ones as backups |
+| `AIRHAIL_HEDGE_SECONDS` | if the model hasn't answered after this long, the next one is asked too and the first reply wins (default 2; `0` turns it off). It costs an extra request on slow ones |
 | `AIRHAIL_SERVER_REASONING` | `none` (default, fastest), `low`, or `default` |
 | `AIRHAIL_FALLBACK` | extra backup models, for example `openrouter:some/model:free` |
 | `AIRHAIL_STT` | `local` (default): speech never leaves your server. `gemini`: sends each recording to Google, using `GEMINI_API_KEY`; the local model takes over when Google is slow or refuses. Free plans may let Google use the recordings, so tell your users first. In `always` mode the wake word is still heard locally, and only sentences that start with it are sent |

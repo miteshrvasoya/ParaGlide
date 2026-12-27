@@ -198,3 +198,27 @@ def test_short_wake_words_are_strict():
     assert hey("Hey Maya, open stock")[0] and not hey("Maya is on leave today")[0]
     assert not hey("Hey Riya, call me")[0] and not hey("Hey Maya's bill is late")[0]
     assert wake_matcher(["Hey", " ", "x"]) is None and wake_matcher([]) is None
+
+
+def test_a_question_the_query_answers_takes_one_model_call():
+    llm = ScriptedLLM({"say": "Checking.", "done": True, "calls": [
+        {"tool": "query", "args": {"name": "salesSummary", "params": {}}}]})
+    out, calls = run(llm, "roughly how are we doing lately", results={"query": {"total": 40}})
+    assert out.ok and out.timing["model_rounds"] == 1
+    assert out.say.endswith("total 40.")
+
+
+def test_a_result_that_needs_putting_into_words_goes_back_to_the_model():
+    llm = ScriptedLLM(
+        {"say": "", "done": True, "calls": [{"tool": "query", "args": {"name": "salesSummary", "params": {}}}]},
+        {"say": "Two batches.", "done": True, "calls": []})
+    out, _ = run(llm, "roughly how are we doing lately", results={"query": [{"batch": 1}, {"batch": 2}]})
+    assert out.say == "Two batches." and out.timing["model_rounds"] == 2
+
+
+def test_a_query_the_model_wants_to_see_goes_back_to_the_model():
+    llm = ScriptedLLM(
+        {"say": "", "done": False, "calls": [{"tool": "query", "args": {"name": "salesSummary", "params": {}}}]},
+        {"say": "Yes, plenty.", "done": True, "calls": []})
+    out, _ = run(llm, "roughly how are we doing lately", results={"query": {"total": 40}})
+    assert out.say == "Yes, plenty." and out.timing["model_rounds"] == 2

@@ -259,8 +259,11 @@ def system_prompt(manifest: dict, today: date) -> str:
         "- Pass only values the person gave or you looked up. Never make one up: leave optional "
         "params out, and ask for a missing required one.",
         "- Put several calls in one reply when you don't need their results in between.",
-        "- To open or show something, reply once with navigate and done=true; only set "
-        "done=false when you need results (search, query) before you can finish.",
+        "- To open or show something, reply once with navigate and done=true.",
+        "- A question that queries answer by themselves: call them and set done=true. What they "
+        "return is read to the person as it is, so don't ask to see it. Set done=false only when you "
+        "need a result to go on or to say something about it: search, compare, add up, a condition, "
+        "a next step.",
         "- After your calls you get their results; then continue, or finish with done=true.",
         '- "say" is one or two short sentences, spoken aloud, in the language of the request. '
         "When finishing, say what you did or give the answer with its numbers.",
@@ -432,6 +435,30 @@ def answer_from(data, item: dict, period: str = "") -> str:
     return f"Here is {title.lower()}{when}."
 
 
+def _speakable(data) -> bool:
+    """Can a query's result be said as it is? A list or anything nested needs the model to put it."""
+    if isinstance(data, dict):
+        return bool(data.get("say")) or 0 < len(data) <= 4 and all(
+            isinstance(v, (int, float, str)) for v in data.values())
+    return isinstance(data, (int, float, str)) and data != ""
+
+
+def direct_answer(manifest: dict, results: list[dict]) -> str:
+    """The answer to speak when a finished plan's queries returned it, without asking the model
+    again. "" if the model has to look."""
+    queries = [x for x in results if x["tool"] == "query"]
+    if not queries or any(x["tool"] not in ("query", "navigate") or not x["ok"] for x in results) \
+            or not all(_speakable(x.get("data")) for x in queries):
+        return ""
+    said = []
+    for x in queries:
+        # Name what was asked about, so a misheard name is noticed. Dates would be read out raw.
+        about = ", ".join(v for v in (x["args"].get("params") or {}).values()
+                          if isinstance(v, str) and v and not re.fullmatch(r"\d{4}-\d\d-\d\d", v))
+        said.append(answer_from(x["data"], protocol.find(manifest, "queries", x["args"]["name"]) or {}, about))
+    return " ".join(said)
+
+
 def _trim(value, limit: int = RESULT_CHARS) -> str:
     text = json.dumps(value, ensure_ascii=False, default=str)
     return text if len(text) <= limit else text[:limit] + "...(cut)"
@@ -552,13 +579,13 @@ class Planner:
         total_calls = 0
         doubted = False
         names = Names()
-        model_s = 0.0
+        timing = {"model_s": 0.0, "model_rounds": 0}
         bad = 0
         say = ""
         stuck = False                   # the last thing it tried didn't work
         for _round in range(self.max_rounds):
             if should_stop():
-                return Outcome(False, "Stopped.", "model", total_calls, {"model_s": model_s},
+                return Outcome(False, "Stopped.", "model", total_calls, timing,
                                "stopped")
             t = time.perf_counter()
             try:
@@ -566,15 +593,16 @@ class Planner:
             except Exception as e:      # LLMError, network trouble
                 self.log(f"  language model unavailable: {str(e)[:200]}")
                 return Outcome(False, MODEL_DOWN, "model", total_calls,
-                               {"model_s": round(model_s, 2)}, "model_down")
-            model_s += time.perf_counter() - t
+                               timing, "model_down")
+            timing["model_s"] = round(timing["model_s"] + time.perf_counter() - t, 2)
+            timing["model_rounds"] += 1
             try:
                 plan = parse_reply(reply)
             except ParseError as e:
                 bad += 1
                 if bad > 1:
                     return Outcome(False, "Sorry, I got confused. Please try again.", "model",
-                                   total_calls, {"model_s": round(model_s, 2)}, "confused")
+                                   total_calls, timing, "confused")
                 messages.append({"role": "assistant", "content": reply[:2000]})
                 messages.append({"role": "user", "content":
                                  f"That wasn't valid ({e}). Reply with the JSON object only."})
@@ -586,7 +614,7 @@ class Planner:
             if not plan["calls"]:
                 # It may be explaining, politely, that it didn't work.
                 return Outcome(True, say or "Done.", "model", total_calls,
-                               {"model_s": round(model_s, 2)},
+                               timing,
                                "app_error" if stuck else "unable" if plan["unable"]
                                else "" if total_calls else "words_only")
 
@@ -604,7 +632,7 @@ class Planner:
                 if blocked(manifest, context, tool, args):
                     self.log(f"  blocked: {tool} {args.get('name') or args.get('ref')}")
                     return Outcome(False, safety.BLOCKED_SAY, "model", total_calls,
-                                   {"model_s": round(model_s, 2)}, "blocked")
+                                   timing, "blocked")
                 error = protocol.validate_call(manifest, context, tool, args) or \
                     refuse(context, tool, args)
                 made_up = [] if error or doubted else unsaid_dates(
@@ -636,7 +664,7 @@ class Planner:
                                 **({"error": r["error"]} if r.get("error") else {})})
                 if r.get("declined"):
                     return Outcome(True, "Okay, I didn't do that.", "model", total_calls,
-                                   {"model_s": round(model_s, 2)}, "declined")
+                                   timing, "declined")
                 if not r.get("ok"):
                     stuck = True
                     break
@@ -644,7 +672,7 @@ class Planner:
                     stop_after = True
             if stop_after and plan["done"]:
                 return Outcome(True, say or "Started. I'll let you know when it's ready.",
-                               "model", total_calls, {"model_s": round(model_s, 2)})
+                               "model", total_calls, timing)
             # Nobody described these screens, so the model planned without seeing them. Show it
             # what came of it before believing "done".
             unseen = any(x["tool"] == "click" or x["tool"] == "navigate" and (protocol.find(
@@ -652,7 +680,10 @@ class Planner:
             if plan["done"] and not unseen and all(x["ok"] for x in results) and \
                     not any(x["tool"] in ("search", "query", retrieval.TOOL) for x in results):
                 return Outcome(True, say or "Done.", "model", total_calls,
-                               {"model_s": round(model_s, 2)})
+                               timing)
+            # The queries answered it and nothing is left to do: say so, one model call saved.
+            if plan["done"] and not unseen and (said := direct_answer(manifest, results)):
+                return Outcome(True, said, "model", total_calls, timing)
             messages.append({"role": "user", "content":
                              "Results:\n" + _trim(results, SCREEN_CHARS if any(
                                  x["tool"] == retrieval.TOOL for x in results) else RESULT_CHARS)
@@ -661,4 +692,4 @@ class Planner:
                                 "answer is still missing, go on. If it is, reply with no calls, "
                                 "done=true and what you did or found." if unseen else "")})
         return Outcome(False, say or "I couldn't finish that in time.", "model", total_calls,
-                       {"model_s": round(model_s, 2)}, "gave_up")
+                       timing, "gave_up")

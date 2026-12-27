@@ -383,6 +383,9 @@ class Session:
             return
         if self.utterance:
             self.utterance.close()
+        # They are about to speak: have the model's connection open by the time they stop.
+        if warm := getattr(self.planner.llm, "warm_up", None):
+            MODELS.submit(warm)
         self.audio_context = data.get("context") or {}
         self.audio_answer = answer
         self.audio_wake = bool(data.get("wake")) and not answer
@@ -654,7 +657,10 @@ class Session:
             self.memory.add(run.text, out.say)
             said = f": {run.text!r} -> {out.say!r}" if self.settings.log_speech else ""
             self.log(f"[{self.id}] {out.path}, {'ok' if out.ok else 'not done'}, "
-                     f"{out.calls} call(s), {timing['server_ms']} ms{said}")
+                     f"{out.calls} call(s), {timing['server_ms']} ms"
+                     + (f" (speech {stt_ms} ms)" if stt_ms is not None else "")
+                     + (f" (model {timing['model_s']} s in {timing['model_rounds']} round(s))"
+                        if timing.get("model_rounds") else "") + said)
             done = {"type": "done", "ok": out.ok, "say": out.say, "path": out.path,
                     "timing": timing}
         except Exception as e:     # never leave the app waiting

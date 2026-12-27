@@ -6,6 +6,7 @@ import importlib.util
 import os
 import re
 import sys
+import threading
 
 from fastapi import FastAPI, WebSocket
 from fastapi.responses import FileResponse, RedirectResponse
@@ -70,7 +71,11 @@ def build_llm(log=print):
             lite = _fast_gemini_models(client)
             choices = [("gemini", m) for m in lite[:3]] + [("gemini", None)]
         choices += parse_fallbacks(os.environ.get("AIRHAIL_FALLBACK", ""))
-        pool = ModelPool([maker(*c) for c in choices], log)
+        try:
+            hedge = max(0.0, float(os.environ.get("AIRHAIL_HEDGE_SECONDS") or 2.0))
+        except ValueError:
+            hedge = 2.0
+        pool = ModelPool([maker(*c) for c in choices], log, hedge=hedge)
         log(f"Language models, in order: {pool.describe()}")
         return pool
     except (LLMError, ValueError) as e:
@@ -143,6 +148,8 @@ def create_app(settings: Settings | None = None, llm=..., transcriber=..., log=p
         llm = build_llm(log) if settings.llm else None
     if transcriber is ...:
         transcriber = build_transcriber(settings, log) if settings.stt else None
+    if warm := getattr(llm, "warm_up", None):     # now, not while the first person waits
+        threading.Thread(target=warm, daemon=True).start()
     planner = Planner(llm, log=log)
     limits = Limits(settings.commands_per_minute, settings.connections_per_user)
     memories = MemoryStore(ttl=settings.resume_minutes * 60)
