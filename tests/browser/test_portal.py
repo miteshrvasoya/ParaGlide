@@ -268,7 +268,7 @@ def test_a_company_signs_up_and_starts_using_airhail(portal):
     page.locator("summary[aria-label='Account menu']").click()
     expect(page.locator(".pop")).to_contain_text("priya@acme.example")
     page.locator(".pop").get_by_role("link", name="Settings").click()
-    expect(page.locator(".card", has_text="Account")).to_contain_text("Priya Shah")
+    expect(page.locator(".card", has=page.get_by_role("heading", name="Account", exact=True))).to_contain_text("Priya Shah")
     assert web.state.settings.monthly_limits[key] == 500
 
     # Their app connects and the welcome card moves on.

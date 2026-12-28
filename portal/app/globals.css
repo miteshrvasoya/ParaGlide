@@ -209,3 +209,11 @@ button.column:hover, button.column:focus-visible { background: var(--hover); }
 .column .track { width: 100%; height: 130px; display: flex; align-items: flex-end; justify-content: center; border-bottom: 1px solid var(--line); }
 .column .track i { display: block; width: 100%; max-width: 24px; border-radius: 4px 4px 0 0; background: var(--worked); }
 .column .tick { font-size: 11px; color: var(--soft); white-space: nowrap; overflow: visible; font-variant-numeric: tabular-nums; }
+
+/* Privacy notice and terms, and a link that looks like a button. */
+.legal { max-width: 720px; margin: 0 auto; padding: 32px 20px; line-height: 1.6; }
+.legal h2 { margin-top: 24px; font-size: 1.1rem; }
+.legal ul { padding-left: 20px; }
+.legal li { margin-bottom: 6px; }
+.legal .banner { margin-bottom: 16px; }
+a.button { display: inline-block; padding: 7px 14px; border: 1px solid currentColor; border-radius: 8px; text-decoration: none; }

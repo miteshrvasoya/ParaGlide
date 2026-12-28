@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import re
 import time
 from pathlib import Path
@@ -23,6 +24,7 @@ from starlette.staticfiles import StaticFiles
 from .config import EXTENSION
 from .admin import HEADERS, LASTS, NOBODY, OPERATOR, SignIn, SignIns, password_ok, same_site
 from .config import Settings
+from .mail import Mail
 from .keystore import SIGNUP_RESERVE, KeyStore, StoreError, check_email
 from .metrics import RANGES, TEXT_DAYS, Stats
 
@@ -73,6 +75,18 @@ class NewPassword(Confirm):
     new_password: str = Field(max_length=200)
 
 
+class Forgot(BaseModel):
+    email: str = Field(max_length=300)
+
+
+class Token(BaseModel):
+    token: str = Field(max_length=200)
+
+
+class Reset(Token):
+    password: str = Field(max_length=200)
+
+
 class Pages(StaticFiles):
     """The built portal, with security headers. Pages are never cached, so a new build shows at once."""
 
@@ -89,9 +103,23 @@ class Pages(StaticFiles):
         return response
 
 
-def add_portal(app: FastAPI, settings: Settings, stats: Stats, store: KeyStore | None = None, model=None) -> None:
+def add_portal(app: FastAPI, settings: Settings, stats: Stats, store: KeyStore | None = None, model=None,
+               mail: Mail | None = None) -> None:
     signed_in = SignIns()
     signing_up = SignIns(rate=1 / 900, burst=5)        # five new accounts from one address, then one every 15 minutes
+
+    mail = mail or Mail(settings)
+    mailing = SignIns(rate=1 / 300, burst=5)           # emails asked for from one address
+
+    def may_mail(request: Request) -> None:
+        if not mailing.may_try(request.client.host if request.client else ""):
+            raise HTTPException(429, "too many tries")
+
+    def confirmation(key: str, email: str) -> None:
+        link = mail.link("verify", store.email_token(key, "verify", 2 * 86400))
+        mail.send(email, "Confirm your email for AirHail",
+                  f"Open this link to confirm your email address. It works once, for two days.\n\n{link}\n\n"
+                  "If you didn't make an AirHail account, ignore this email.\n")
 
     def who(request: Request) -> str:
         key = signed_in.key_of(request.cookies.get(COOKIE))
@@ -174,7 +202,7 @@ def add_portal(app: FastAPI, settings: Settings, stats: Stats, store: KeyStore |
     @app.get("/portal/api/config", include_in_schema=False)
     def config():
         return JSONResponse({"signup": bool(settings.signup and store), "free_limit": settings.free_limit,
-                             "kinds": ["business", "personal"],     # so a newer page can tell an older server
+                             "kinds": ["business", "personal"], "email": bool(mail.on and store),     # so a newer page can tell an older server
                              "may_skip_tokens": settings.host in ("127.0.0.1", "localhost", "::1") or settings.allow_unsigned},
                             headers=HEADERS)
 
@@ -189,10 +217,12 @@ def add_portal(app: FastAPI, settings: Settings, stats: Stats, store: KeyStore |
             me_ = body.kind == "personal"            # a person with the extension: no app, no secret
             made = store.create(body.owner if me_ else body.name, [EXTENSION] if me_ else body.origins,
                                 False if me_ else body.signed, email=check_email(body.email), owner=body.owner,
-                                password=body.password, plan="free" if settings.free_limit else "",
+                                password=body.password, verified=not mail.on, plan="free" if settings.free_limit else "",
                                 monthly_limit=settings.free_limit, reserve=SIGNUP_RESERVE, kind=body.kind)
         except StoreError as e:
             raise HTTPException(409 if "already exists" in str(e) else 422, str(e)) from None
+        if mail.on:
+            confirmation(made["key"], made["email"])
         answer = JSONResponse({"key": made["key"], "name": made["name"], "secret": made["secret"],
                                "signed": made["signed"], "kind": body.kind, "free_limit": settings.free_limit}, headers=HEADERS)
         secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
@@ -237,7 +267,78 @@ def add_portal(app: FastAPI, settings: Settings, stats: Stats, store: KeyStore |
         a = entry(key)
         return JSONResponse({"key": key, "name": a["name"] if a else key, "editable": a is not None,
                              "email": a["email"] if a else "", "owner": a["owner"] if a else "",
-                             "kind": kind_of(key)}, headers=HEADERS)
+                             "kind": kind_of(key), **({"unverified": True} if mail.on and key in settings.unverified else {})}, headers=HEADERS)
+
+    # -- links sent by email -----------------------------------------------------------
+    @app.post("/portal/api/resend", include_in_schema=False)
+    def resend(request: Request):
+        same_site(request)
+        key, a = mine(request)
+        may_mail(request)
+        if mail.on and key in settings.unverified:
+            confirmation(key, a["email"])
+        return JSONResponse({"ok": True}, headers=HEADERS)
+
+    @app.post("/portal/api/verify", include_in_schema=False)
+    def verify(body: Token, request: Request):
+        same_site(request)
+        may_mail(request)
+        if not (store and store.use_email_token(body.token, "verify")):
+            raise HTTPException(403, "That link has been used or has expired. Sign in to get a new one.")
+        return JSONResponse({"ok": True}, headers=HEADERS)
+
+    @app.post("/portal/api/forgot", include_in_schema=False)
+    def forgot(body: Forgot, request: Request):
+        same_site(request)
+        if not (mail.on and store):
+            raise HTTPException(403, "This server can't send email. Ask your AirHail contact to reset your password.")
+        may_mail(request)
+        email = body.email.strip().lower()
+        key = store.key_of_email(email) if email else None
+        if key:
+            link = mail.link("reset", store.email_token(key, "reset", 3600))
+            mail.send(email, "Reset your AirHail password",
+                      f"Open this link to choose a new password. It works once, for one hour.\n\n{link}\n\n"
+                      "If you didn't ask for this, ignore this email: your password is unchanged.\n")
+        return JSONResponse({"ok": True}, headers=HEADERS)       # the same whether there is an account
+
+    @app.post("/portal/api/reset", include_in_schema=False)
+    def reset(body: Reset, request: Request):
+        same_site(request)
+        may_mail(request)
+        try:
+            key = store.use_email_token(body.token, "reset", body.password) if store else None
+        except StoreError as e:
+            raise HTTPException(422, str(e)) from None
+        if not key:
+            raise HTTPException(403, "That link has been used or has expired. Ask for a new one.")
+        signed_in.end_all(key)
+        return JSONResponse({"ok": True, "kind": kind_of(key)}, headers=HEADERS)
+
+    # -- their data ----------------------------------------------------------------------
+    @app.get("/portal/api/my-data", include_in_schema=False)
+    def my_data(request: Request):
+        key, a = mine(request)
+        d = {"account": {k: a[k] for k in ("key", "name", "owner", "email", "kind", "plan", "origins", "created")},
+             "commands": stats.everything(key) if stats.on else [], "activity": store.activity(key),
+             "learned": model.everything("app:" + key) if model else {}}
+        return Response(json.dumps(d, indent=1, default=str), media_type="application/json", headers={
+            **HEADERS, "Content-Disposition": 'attachment; filename="airhail-my-data.json"'})
+
+    @app.post("/portal/api/delete-account", include_in_schema=False)
+    def delete_account(body: Confirm, request: Request):
+        same_site(request)
+        key, _ = mine(request)
+        again(request, key, body.password)
+        if stats.on:
+            stats.erase(key)
+        if model:
+            model.forget_workspace("app:" + key)
+        store.erase(key)
+        signed_in.end_all(key)
+        answer = JSONResponse({"ok": True}, headers=HEADERS)
+        answer.delete_cookie(COOKIE, path="/portal")
+        return answer
 
     # -- the app ---------------------------------------------------------------------
     @app.get("/portal/api/app", include_in_schema=False)

@@ -47,7 +47,7 @@ panel. It can notice that AirHail is there, and that you are typing in the panel
 
 ## Learning your apps
 
-Off until you switch it on. AirHail can learn how the sites you switched on are laid out, so voice
+Off until you switch it on. The first time, the toolbar button says what AirHail sends and asks you to agree. AirHail can learn how the sites you switched on are laid out, so voice
 commands work on them without anything added to the site.
 
 1. In the portal, sign in **as a customer** (or create a customer account), choose **My sites** and press

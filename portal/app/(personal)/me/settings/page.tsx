@@ -3,6 +3,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { usePortal } from "@/components/data";
 import { Badge, Card, Confirmed } from "@/components/ui";
+import { YourData } from "@/components/YourData";
 import { api } from "@/lib/api";
 import { number, planName, times } from "@/lib/format";
 
@@ -42,6 +43,7 @@ export default function MySettings() {
           </div>
         </Confirmed>
       </Card>
+      <YourData />
       <Card title="What AirHail keeps">
         <ul className="facts">
           <li>{app.keeps.on

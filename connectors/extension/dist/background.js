@@ -71,6 +71,7 @@
   }
   var enable = (site) => inTurn(async () => {
     if (siteOf(site) !== site) throw new Error("AirHail can't work on this page");
+    if (!(await chrome.storage.local.get("consent")).consent) throw new Error("Agree to what AirHail sends first, in the toolbar button");
     if (!await chrome.permissions.contains({ origins: [pattern(site)] })) throw new Error("The browser didn't allow it");
     const on = await sites();
     if (!on.includes(site)) {
@@ -331,7 +332,10 @@
       const page = [...pages].find((p) => p.tab === m.tab);
       switch (m.t) {
         case "sites":
-          return { sites: await sites(), state: page?.state };
+          return { sites: await sites(), state: page?.state, consent: !!(await chrome.storage.local.get("consent")).consent };
+        case "agree":
+          await inTurn(() => chrome.storage.local.set({ consent: Date.now() }));
+          return {};
         case "want":
           await chrome.storage.session.set({ wanted: m.site });
           return {};

@@ -506,3 +506,11 @@ switches this off.
 
 The team dashboard (`/admin`) shows tokens used by each app. To see cost, give your model's price
 for a million tokens sent and received: `AIRHAIL_PRICES="your-model=in:out"`, or `*=in:out` for any.
+
+## Accounts, email and personal data
+
+Set `AIRHAIL_SMTP_URL`, `AIRHAIL_MAIL_FROM` and `AIRHAIL_PUBLIC_URL` to send email. New accounts
+then confirm their address before voice works for them, and people can reset a forgotten
+password. Customers can download their data and delete their account in the portal's Settings.
+The privacy notice is at `/portal/privacy/` and the terms at `/portal/terms/`.
+

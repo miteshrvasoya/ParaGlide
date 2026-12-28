@@ -129,6 +129,7 @@ def test_nothing_is_shared_until_enough_workspaces_agree(store):
     agree(store, 2)
     assert store.promote("groww") == {"screens": 0, "elements": 0}
     assert store.view("groww", "brand-new") == []
+    store.set_sharing("w2", True)
     store.ingest("w2", obs(BASE))
     assert store.promote("groww")["screens"] == 1
     new = store.view("groww", "brand-new")                  # a customer who has taught us nothing
@@ -138,6 +139,7 @@ def test_nothing_is_shared_until_enough_workspaces_agree(store):
 
 def test_only_what_they_agree_on_is_shared(store):
     for i in range(3):
+        store.set_sharing(f"w{i}", True)
         store.ingest(f"w{i}", obs(BASE + ([el("field", "Internal code")] if i == 0 else [])))
     store.promote("groww")
     assert "internal-code" not in json.dumps(store.view("groww", "new"))
@@ -145,12 +147,19 @@ def test_only_what_they_agree_on_is_shared(store):
 
 def test_choice_lists_are_shared_only_when_identical(store):
     for i in range(3):
+        store.set_sharing(f"w{i}", True)
         store.ingest(f"w{i}", obs([el("field", "Customer", type="choice", options=[f"A{i}", "B"]),
                                    el("field", "Status", type="choice", options=["Open", "Closed"])]))
     store.promote("groww")
     by = {e["key"]: e for e in store.view("groww", "new")[0]["elements"]}
     assert by["field:status"]["options"] == ["Open", "Closed"]
     assert by["field:customer"]["options"] is None
+
+
+def test_sharing_is_off_until_chosen(store):
+    for i in range(4):
+        store.ingest(f"w{i}", obs(BASE))
+    assert store.sharing("w0") is False and store.promote("groww") == {"screens": 0, "elements": 0}
 
 
 def test_workspaces_that_do_not_share_are_not_counted(store):
@@ -172,6 +181,7 @@ def test_private_products_are_never_shared(store):
 
 def test_shared_risk_is_the_strictest_of_those_who_agree(store):
     for i, label in enumerate(["Save", "Save", "Save"]):
+        store.set_sharing(f"w{i}", True)
         store.ingest(f"w{i}", obs([el("button", label)]))
     store.promote("groww")
     assert store.view("groww", "new")[0]["elements"][0]["risk"] == "confirm"
@@ -205,8 +215,10 @@ def test_old_observations_are_pruned(store):
     clock = store.clock
     store.ingest("w1", obs(BASE))
     clock.t += 31 * 86400
-    store.ingest("w1", obs(BASE))
-    assert store.prune() == 1
+    store.ingest("w1", obs(BASE))                          # the next day's first upload tidies
+    assert store.prune() == 0
+    with store.db.tx() as db:
+        assert db.execute("SELECT count(*) FROM observations").fetchone()[0] == 1
 
 
 def test_compiled_manifest_is_valid_and_has_filters_and_actions(store):

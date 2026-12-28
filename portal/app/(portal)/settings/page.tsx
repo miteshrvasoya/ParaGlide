@@ -3,6 +3,7 @@ import { useState } from "react";
 import { usePortal } from "@/components/data";
 import { NewSecret } from "@/components/Secret";
 import { Badge, Card, Confirmed } from "@/components/ui";
+import { YourData } from "@/components/YourData";
 import { api, ApiError } from "@/lib/api";
 import { number, planName, times, when } from "@/lib/format";
 import { useRouter } from "next/navigation";
@@ -115,6 +116,8 @@ export default function Settings() {
           </div>
         </Confirmed>
       </Card>
+
+      <YourData locked={locked} />
 
       <Card title="What AirHail keeps">
         <ul className="facts">

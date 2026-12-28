@@ -84,6 +84,10 @@ class Settings:
     stats_text: bool = False            # also keep the words of commands that failed
     keep_unmet: set = field(default_factory=set)    # apps whose admin keeps the words of requests nothing could do
     phrases: bool = True                # a phrase that worked runs without the model next time
+    smtp_url: str = ""                  # see mail.py
+    mail_from: str = ""
+    public_url: str = ""
+    unverified: set = field(default_factory=set)    # apps whose owner hasn't confirmed their email
     prices: dict = field(default_factory=dict)      # model -> (per million tokens in, out); "*": any other
     stt_provider: str = "local"         # or "gemini": recordings go to Google
     stt_model: str = "base"
@@ -112,6 +116,9 @@ class Settings:
         s.max_message_kb = int(os.environ.get("AIRHAIL_MAX_MESSAGE_KB") or s.max_message_kb)
         s.stats_text = os.environ.get("AIRHAIL_STATS_TEXT", "") == "1"
         s.phrases = os.environ.get("AIRHAIL_PHRASES", "1") != "0"
+        s.smtp_url = os.environ.get("AIRHAIL_SMTP_URL", "").strip()
+        s.mail_from = os.environ.get("AIRHAIL_MAIL_FROM", "").strip()
+        s.public_url = os.environ.get("AIRHAIL_PUBLIC_URL", "").strip()
         s.prices = parse_prices(os.environ.get("AIRHAIL_PRICES", ""))
         s.commands_per_minute = float(os.environ.get("AIRHAIL_COMMANDS_PER_MINUTE")
                                       or s.commands_per_minute)

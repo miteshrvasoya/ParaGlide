@@ -192,6 +192,7 @@ def world(tmp_path_factory):
         home.fill("#server", voice_url)
         home.click("#save")
         wait(home, "document.querySelector('#saved').textContent.includes('ready')")
+        home.evaluate("chrome.runtime.sendMessage({t: 'agree'})")        # the popup's box
         w = World(context, ident, model, voice_url, classic_url, react_url, home)
         w.hearing, w.copy, w.play, w.tmp, w.app = hearing, copy, p, tmp, voice_app
         yield w
@@ -225,6 +226,15 @@ def test_the_id_is_the_one_the_server_allows(world):
 def test_it_asks_for_no_site_in_advance():
     m = json.loads((DIST / "manifest.json").read_text())
     assert "host_permissions" not in m and "content_scripts" not in m and "tabs" not in m["permissions"]
+
+
+def test_nothing_is_switched_on_without_agreeing(world):
+    world.home.evaluate("chrome.storage.local.remove('consent')")
+    try:
+        assert "Agree" in world.ask(t="enable", site=world.classic)["error"]
+        assert world.ask(t="sites")["consent"] is False
+    finally:
+        world.ask(t="agree")
 
 
 def test_off_until_switched_on_and_off_again(world):
@@ -419,6 +429,7 @@ def test_without_permission_it_says_what_to_do(world):
         home.fill("#server", world.server)
         home.click("#save")
         wait(home, "document.querySelector('#saved').textContent.includes('ready')")
+        home.evaluate("chrome.runtime.sendMessage({t: 'agree'})")
         w = World(context, world.ident, world.model, world.server, world.classic, world.react, home)
         page = w.on(world.classic)
         with context.expect_page() as opened:

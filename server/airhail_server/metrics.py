@@ -57,6 +57,7 @@ class Stats:
                  clock: Callable[[], float] = time.time, sample: bool = False):
         self.days, self.text, self.log, self.clock, self.sample = days, text, log, clock, sample
         self.db = database
+        self.erased: set[str] = set()       # deleted accounts: a page still open records nothing
         self.words: set[str] = set()        # apps that keep the words of unmet requests
         self._opened = False
         self._salt = b""
@@ -88,6 +89,8 @@ class Stats:
             if len(self._refused) > 1000:
                 self._refused.popitem(last=False)
         result = "unheard" if reason == "unheard" else result_of(ok, reason)
+        if app in self.erased:
+            return None
         keep = self.text and result == "failed" or app in self.words and reason in UNMET
         said = text[:300] if text and keep else None
         row = (now, app, result, reason, path, int(voice), ms, who, kind, target[:80], said, *tokens, model[:80])
@@ -167,6 +170,27 @@ class Stats:
         with self.db.tx("app:" + app) as db:
             return db.execute("SELECT count(*) FROM commands WHERE app = %s AND at >= %s AND result != 'unheard'",
                               (app, start)).fetchone()[0]
+
+    def everything(self, app: str) -> list[dict]:
+        """Every command kept for this app, for the customer's own copy."""
+        def read():
+            self._open()
+            with self.db.tx("app:" + app) as db:
+                return [dict(r) for r in db.execute(
+                    "SELECT at, result, reason, path, voice, ms, who, kind, target, text, wrong FROM commands "
+                    "WHERE app = %s ORDER BY at", (app,)).fetchall()]
+        return self._thread.submit(read).result()
+
+    def erase(self, app: str) -> None:
+        """Delete the app's commands and remembered phrases."""
+        self.erased.add(app)
+
+        def gone():
+            self._open()
+            with self.db.tx("app:" + app) as db:
+                db.execute("DELETE FROM commands WHERE app = %s", (app,))
+                db.execute("DELETE FROM phrases WHERE app = %s", (app,))
+        self._thread.submit(gone).result()
 
     def unmet(self, app: str, days: int = 30) -> list[dict]:
         """What people asked that nothing could do, most asked first. Only what was kept."""

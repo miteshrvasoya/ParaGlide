@@ -92,6 +92,10 @@ class SignIns:
         with self._lock:
             self._open.pop(token or "", None)
 
+    def end_all(self, key: str) -> None:
+        with self._lock:
+            self._open = {t: v for t, v in self._open.items() if v[0] != key}
+
 
 class SignIn(BaseModel):
     key: str = Field(max_length=200)

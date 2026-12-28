@@ -38,6 +38,7 @@
   var site;
   var on = false;
   var timer = 0;
+  var agreed = false;
   async function show() {
     clearTimeout(timer);
     const r = await send({ t: "sites", tab: tab?.id });
@@ -46,12 +47,19 @@
     $("off").hidden = on || !site;
     $("on").hidden = !on;
     $("never").hidden = !!site;
+    agreed = !!r.consent;
+    $("consent").hidden = agreed;
+    $("enable").disabled = !agreed && !$("agree").checked;
     $("state").textContent = STATES[r.state] || r.state || "Reload the page if the button doesn't appear";
     $("open").disabled = !["idle", "listening", "standby", "thinking"].includes(r.state);
     if (on) timer = window.setTimeout(show, 700);
   }
+  $("agree").onchange = () => {
+    $("enable").disabled = !$("agree").checked;
+  };
   $("enable").onclick = async () => {
     $("problem").textContent = "";
+    if (!agreed) send({ t: "agree" });
     send({ t: "want", site });
     const ok = await chrome.permissions.request({ origins: [pattern(site)] });
     const r = ok ? await send({ t: "enable", site }) : { error: "The browser wasn't allowed to, so it stays off." };
@@ -70,7 +78,9 @@
   (async () => {
     [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     site = siteOf(tab?.url);
-    $("server").textContent = new URL((await readSettings()).server).host;
+    const server = (await readSettings()).server;
+    $("server").textContent = new URL(server).host;
+    $("privacy").href = `${server}/portal/privacy/`;
     show();
   })();
 })();

@@ -11,7 +11,7 @@ export default function MySites() {
   const [apps, setApps] = useState<Learned[] | null>(null);
   const [browsers, setBrowsers] = useState<Browser[]>([]);
   const [sites, setSites] = useState<{ site: string; on: boolean }[]>([]);
-  const [sharing, setSharing] = useState(true);
+  const [sharing, setSharing] = useState(false);
   const [code, setCode] = useState("");
   const [note, setNote] = useState("");
   const [forget, setForget] = useState<string | null>(null);

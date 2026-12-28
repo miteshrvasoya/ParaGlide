@@ -132,6 +132,7 @@ export function SignUp({ kind }: { kind: Kind }) {
             <label className="check"><input type="checkbox" checked={signed} onChange={(e) => setSigned(e.target.checked)} />
               My backend will sign in users with a token (recommended; needed for a live app)</label>
           )}
+          <p className="small">By creating an account you agree to the <Link href="/terms">terms</Link> and the <Link href="/privacy">privacy notice</Link>.</p>
           <button className="primary big" disabled={busy || outdated}>{busy ? "Creating your account…" : "Create account"}</button>
           <p className="error" role="alert">{error}</p>
         </form>

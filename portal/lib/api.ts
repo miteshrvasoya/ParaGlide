@@ -94,7 +94,8 @@ export interface Summary {
   returning: number; active_days: number;
 }
 
-export interface PublicConfig { signup: boolean; free_limit: number; may_skip_tokens: boolean; kinds?: Kind[] }
+export interface PublicConfig {
+  email?: boolean; signup: boolean; free_limit: number; may_skip_tokens: boolean; kinds?: Kind[] }
 export interface MadeAccount { key: string; name: string; secret: string; signed: boolean; free_limit: number; kind: Kind }
 
 /** "app.acme.com" → "https://app.acme.com"; a pasted address with a path keeps just the site. */

@@ -51,7 +51,9 @@ export function SignIn({ kind }: { kind: Kind }) {
           <button className="primary big" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
           <p className="error" role="alert">{error}</p>
         </form>
-        <p className="small">Forgot your password? Ask your AirHail contact to reset it.</p>
+        {config?.email
+          ? <p className="small"><Link href="/forgot">Forgot your password?</Link></p>
+          : <p className="small">Forgot your password? Ask your AirHail contact to reset it.</p>}
         {config?.signup && <p className="auth-switch">New to AirHail? <Link href={`/signup/${kind}`}>Create an account</Link></p>}
         <p className="auth-switch"><Link href="/login">{personal ? "Are you a business?" : "Are you a customer?"} Choose again</Link></p>
       </div>

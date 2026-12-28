@@ -157,7 +157,7 @@ class ModelStore:
     def sharing(self, workspace: str) -> bool:
         with self.db.tx(workspace) as db:
             r = db.execute("SELECT share FROM workspaces WHERE id=%s", (workspace,)).fetchone()
-        return True if r is None else bool(r["share"])
+        return False if r is None else bool(r["share"])          # off unless chosen
 
     def summary(self, workspace: str) -> list[dict]:
         """What AirHail knows about this workspace's apps, for the customer to see."""
@@ -179,6 +179,16 @@ class ModelStore:
         p = self._product(product)
         return bool(p) and p["status"] == "active" and (p["visibility"] == "shared" or p["owner_workspace"] == workspace)
 
+    def everything(self, workspace: str) -> dict:
+        """What this workspace taught us, for the customer's own copy."""
+        with self.db.tx(workspace) as db:
+            products = [r[0] for r in db.execute("SELECT id FROM products ORDER BY id").fetchall()]
+            screens = {p: self._screens(db, p, workspace) for p in products}
+            words = [dict(r) for r in db.execute("SELECT product, value FROM vocabulary WHERE workspace=%s "
+                                                 "ORDER BY product, value", (workspace,)).fetchall()]
+        return {"screens": {p: s for p, s in screens.items() if s}, "names": words,
+                "sites": self.sites(workspace), "browsers": self.tokens(workspace), "sharing": self.sharing(workspace)}
+
     def set_status(self, product: str, status: str) -> None:
         """The kill switch: a product that is not "active" is neither learned nor compiled."""
         with self.lock, self.db.tx() as db:
@@ -194,11 +204,18 @@ class ModelStore:
                        (workspace, int(share), self.clock()))
 
     def _touch_workspace(self, db, workspace: str) -> None:
-        db.execute("INSERT INTO workspaces VALUES (%s,1,%s) ON CONFLICT DO NOTHING", (workspace, self.clock()))
+        db.execute("INSERT INTO workspaces VALUES (%s,0,%s) ON CONFLICT DO NOTHING", (workspace, self.clock()))
 
     # -- learning ------------------------------------------------------------------------------
+    def _tidy(self) -> None:
+        """Once a day, delete what the extension sent longer ago than it is kept."""
+        if self.clock() - getattr(self, "_pruned", 0) >= 86400:
+            self._pruned = self.clock()
+            self.prune()
+
     def ingest(self, workspace: str, raw: dict, *, source: str = "extension") -> dict:
         """Take one observation from a customer's browser. Returns {accepted, dropped, drift, screen}."""
+        self._tidy()
         if not workspace:
             raise ValueError("an observation belongs to a workspace")
         clean, dropped = appmodel.sanitize_observation(raw)

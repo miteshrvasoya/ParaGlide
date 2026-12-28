@@ -24,6 +24,7 @@ from .keystore import KeyStore
 from .modelstore import ModelStore
 from .limits import Limits
 from .memory import MemoryStore
+from .mail import Mail
 from .metrics import Stats
 from .phrases import Phrases
 from .session import Session
@@ -169,7 +170,8 @@ def create_app(settings: Settings | None = None, llm=..., transcriber=..., log=p
     memory_of_phrases = Phrases(database, log) if settings.phrases else None
     add_dashboard(app, settings, stats, store)
     model = app.state.model = ModelStore(database)
-    add_portal(app, settings, stats, store, model)
+    mail = app.state.mail = Mail(settings, log)
+    add_portal(app, settings, stats, store, model, mail)
     app.add_middleware(CORSMiddleware, allow_origin_regex=r"chrome-extension://[a-p]{32}", allow_methods=["GET", "POST"],
                        allow_headers=["Authorization", "Content-Type", "If-None-Match"], expose_headers=["ETag"])
     if settings.demo and transcriber is not None and settings.host in ("127.0.0.1", "localhost", "::1"):
@@ -189,6 +191,10 @@ def create_app(settings: Settings | None = None, llm=..., transcriber=..., log=p
             if key in settings.keys:                 # a known app, from an address it didn't list
                 store.record_seen(key, "bad_origin", origin)
             await ws.close(code=4401, reason="unknown key or origin not allowed")
+            return
+        if mail.on and key in settings.unverified:
+            store.record_seen(key, "unverified", origin)
+            await ws.close(code=4403, reason="confirm your email address first (see the portal)")
             return
         if key in settings.paused:
             store.record_seen(key, "paused", origin)

@@ -14,6 +14,22 @@ const NAV: [string, string][] = [
 
 const MINE: [string, string][] = [["/me", "Overview"], ["/me/sites", "My sites"], ["/me/settings", "Settings"], ["/me/help", "Help"]];
 
+/** Shown until the email address is confirmed; voice doesn't work before that. */
+function Unverified() {
+  const [unverified, setUnverified] = useState(false);
+  const [note, setNote] = useState("");
+  const path = usePathname();
+  useEffect(() => { api<{ unverified?: boolean }>("GET", "/me").then((m) => setUnverified(!!m.unverified)).catch(() => {}); }, [path]);
+  if (!unverified) return null;
+  return (
+    <p className="banner" role="status">Confirm your email address to start using voice: open the link we sent you.{" "}
+      <button type="button" onClick={async () => {
+        try { await api("POST", "/resend", {}); setNote("Sent."); } catch (e) { setNote(e instanceof Error ? e.message : "That didn't work."); }
+      }}>Send it again</button> {note}
+    </p>
+  );
+}
+
 function Frame({ children, kind }: { children: ReactNode; kind: Kind }) {
   const personal = kind === "personal";
   const nav = personal ? MINE : NAV;
@@ -65,7 +81,7 @@ function Frame({ children, kind }: { children: ReactNode; kind: Kind }) {
             </div>
           </details>
         </div>
-        <main className="page">{children}</main>
+        <main className="page"><Unverified />{children}</main>
       </div>
     </div>
   );

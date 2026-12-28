@@ -1,7 +1,12 @@
 <!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>AirHail</title><link rel="stylesheet" href="style.css">
 <style>body{width:300px;padding:16px}h1{font-size:15px;margin:0 0 10px;overflow-wrap:anywhere}p{margin:0 0 12px}button.main{width:100%;margin-bottom:8px}footer{border-top:1px solid #e5e7eb;margin-top:12px;padding-top:10px;display:flex;justify-content:space-between;align-items:center}</style></head><body>
 <h1 id="site"></h1>
-<div id="off" hidden><p>AirHail is off here.</p><button id="enable" class="main">Switch on for this site</button>
+<div id="off" hidden><p>AirHail is off here.</p>
+<div id="consent" hidden><p class="small"><b>Before you switch it on:</b> your recording or typed words, the site's menus and what is on the page for a command
+go to your voice server, which may send them to a speech or language model provider such as Google.
+<a id="privacy" target="_blank" rel="noopener">Privacy notice</a></p>
+<p><label class="small"><input id="agree" type="checkbox"> I agree</label></p></div>
+<button id="enable" class="main">Switch on for this site</button>
 <p class="small">While it's on, AirHail can read and use this site's pages. It sends the site's menus to your voice server
 (<span id="server"></span>), and what is on the page when you give a command. The server may pass that to its language model.</p></div>
 <div id="on" hidden><p id="state" role="status"></p><button id="open" class="main">Open the panel</button>

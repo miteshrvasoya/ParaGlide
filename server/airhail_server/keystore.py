@@ -12,6 +12,7 @@ Dashboard passwords are different: only a slow hash is kept.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import secrets
@@ -29,6 +30,7 @@ MAX_APPS = 500
 APPS = """
 SELECT k.key, a.name, a.allowed_origins AS origins, k.secret, c.password_hash AS admin_hash,
        (a.disabled_at IS NOT NULL) AS disabled, o.paused, o.keep_unmet, o.monthly_limit, coalesce(c.email, '') AS email,
+       (c.verified_at IS NULL) AS unverified,
        c.name AS owner, o.plan, o.kind, extract(epoch FROM a.created_at)::float8 AS created,
        extract(epoch FROM a.changed_at)::float8 AS changed, a.id AS app_id, o.id AS org_id, c.id AS account_id
 FROM api_keys k
@@ -120,6 +122,10 @@ def check_name(name) -> str:
     return name
 
 
+def _digest(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
 class KeyStore:
     def __init__(self, settings: Settings, database: Database | None = None):
         self.settings = settings
@@ -145,6 +151,7 @@ class KeyStore:
         s.paused.discard(key)
         s.personal.discard(key)
         s.keep_unmet.discard(key)
+        s.unverified.discard(key)
         if r["disabled"]:
             return
         if r["kind"] == "personal":
@@ -153,6 +160,8 @@ class KeyStore:
             s.paused.add(key)
         if r["keep_unmet"]:
             s.keep_unmet.add(key)
+        if r["unverified"]:
+            s.unverified.add(key)
         if r["monthly_limit"]:
             s.monthly_limits[key] = r["monthly_limit"]
         s.keys[key] = list(r["origins"])
@@ -167,6 +176,7 @@ class KeyStore:
         self.settings.paused.discard(key)
         self.settings.personal.discard(key)
         self.settings.keep_unmet.discard(key)
+        self.settings.unverified.discard(key)
 
     def _log(self, db, action: str, key: str, note: str = "") -> None:
         db.execute("INSERT INTO audit_log (app_key, action, note) VALUES (%s,%s,%s)", (key, action, note[:200]))
@@ -207,7 +217,7 @@ class KeyStore:
     # -- changing ---------------------------------------------------------------
     def create(self, name, origins, signed: bool = True, *, email: str = "", owner: str = "",
                password: str | None = None, plan: str = "", monthly_limit: int = 0, reserve: int = 0,
-               kind: str = "business") -> dict:
+               kind: str = "business", verified: bool = True) -> dict:
         """The new app, with its secret and dashboard password. This is the only time they are shown.
         A person signing up chooses their own password (and has an email); the operator's apps get one made."""
         name, origins = check_name(name), check_origins(origins)
@@ -230,8 +240,9 @@ class KeyStore:
                                      else f"At most {MAX_APPS} apps.")
                 if email and db.execute("SELECT 1 FROM accounts WHERE email=%s", (email,)).fetchone():
                     raise StoreError("An account with this email already exists. Sign in instead.")
-                account = db.execute("INSERT INTO accounts (email, password_hash, name) VALUES (%s,%s,%s) RETURNING id",
-                                     (email or None, hash_password(password), owner)).fetchone()[0]
+                account = db.execute("INSERT INTO accounts (email, password_hash, name, verified_at) "
+                                     "VALUES (%s,%s,%s, CASE WHEN %s THEN now() END) RETURNING id",
+                                     (email or None, hash_password(password), owner, verified)).fetchone()[0]
                 org = db.execute("INSERT INTO organisations (kind, name, plan, monthly_limit) VALUES (%s,%s,%s,%s) "
                                  "RETURNING id", (kind, name, plan, int(monthly_limit))).fetchone()[0]
                 db.execute("INSERT INTO memberships (account_id, org_id) VALUES (%s,%s)", (account, org))
@@ -332,6 +343,55 @@ class KeyStore:
         """The app's own admin chooses a new dashboard password."""
         check_password(password)
         self._new_password(key, password, "dashboard password changed", f"by {by}")
+
+    # -- links sent by email -------------------------------------------------------------
+    def email_token(self, key: str, kind: str, seconds: int) -> str:
+        """A one-use token for this app's owner. Making one ends the earlier ones of its kind."""
+        token = secrets.token_urlsafe(32)
+        with self.db.tx() as db:
+            r = self._row(db, key)
+            db.execute("DELETE FROM email_tokens WHERE expires < now() OR (account_id=%s AND kind=%s)",
+                       (r["account_id"], kind))
+            db.execute("INSERT INTO email_tokens VALUES (%s,%s,%s, now() + make_interval(secs => %s))",
+                       (_digest(token), r["account_id"], kind, seconds))
+        return token
+
+    def use_email_token(self, token: str, kind: str, password: str | None = None) -> str | None:
+        """The app the link was for, or None if it is used, old or made up. Following a link from
+        the email also confirms the address; a reset link sets the new password."""
+        if password is not None:
+            check_password(password)
+        with self._lock:
+            with self.db.tx() as db:
+                found = db.execute("DELETE FROM email_tokens WHERE hash=%s AND kind=%s AND expires > now() "
+                                   "RETURNING account_id", (_digest(token), kind)).fetchone()
+                r = found and db.execute(APPS + " AND c.id=%s ORDER BY a.created_at", (found[0],)).fetchone()
+                if not r:
+                    return None
+                key = r["key"]
+                db.execute("UPDATE accounts SET verified_at=coalesce(verified_at, now()) WHERE id=%s", (found[0],))
+                if password is not None:
+                    db.execute("UPDATE accounts SET password_hash=%s WHERE id=%s", (hash_password(password), found[0]))
+                self._log(db, "password reset by email" if password is not None else "email confirmed", key)
+                row = self._row(db, key)
+            self._apply(row)
+        return key
+
+    def activity(self, key: str) -> list[dict]:
+        return self.audit(10_000, key)
+
+    def erase(self, key: str) -> None:
+        """The customer deletes their account: it goes, and so does the record of it, which
+        holds their name and email. One line with the key alone remains."""
+        with self._lock:
+            with self.db.tx() as db:
+                r = self._row(db, key)
+                db.execute("DELETE FROM organisations WHERE id=%s", (r["org_id"],))
+                db.execute("DELETE FROM accounts WHERE id=%s AND NOT EXISTS "
+                           "(SELECT 1 FROM memberships WHERE account_id=%s)", (r["account_id"], r["account_id"]))
+                db.execute("DELETE FROM audit_log WHERE app_key=%s", (key,))
+                self._log(db, "deleted by customer", key)
+            self._forget(key)
 
     def delete(self, key: str) -> None:
         with self._lock:
