@@ -27,6 +27,7 @@ from .memory import MemoryStore
 from .mail import Mail
 from .metrics import Stats
 from .phrases import Phrases
+from .routines import Routines
 from .usage import site_problem, warn as warn_limit
 from .session import Session
 
@@ -169,10 +170,11 @@ def create_app(settings: Settings | None = None, llm=..., transcriber=..., log=p
     store = app.state.store = KeyStore(settings, database)
     stats.words = settings.keep_unmet
     memory_of_phrases = Phrases(database, log) if settings.phrases else None
+    mine = app.state.routines = Routines(database, log)
     add_dashboard(app, settings, stats, store)
     model = app.state.model = ModelStore(database)
     mail = app.state.mail = Mail(settings, log)
-    add_portal(app, settings, stats, store, model, mail)
+    add_portal(app, settings, stats, store, model, mail, mine)
     app.add_middleware(CORSMiddleware, allow_origin_regex=r"chrome-extension://[a-p]{32}", allow_methods=["GET", "POST"],
                        allow_headers=["Authorization", "Content-Type", "If-None-Match"], expose_headers=["ETag"])
     if settings.demo and transcriber is not None and settings.host in ("127.0.0.1", "localhost", "::1"):
@@ -202,7 +204,7 @@ def create_app(settings: Settings | None = None, llm=..., transcriber=..., log=p
             await ws.close(code=4403, reason="voice is switched off for this app")
             return
         await Session(ws, planner, transcriber, log, memories, key, settings, limits,
-                      stats, registry=store, model=model, phrases=memory_of_phrases,
+                      stats, registry=store, model=model, phrases=memory_of_phrases, routines=mine,
                       warn=lambda k: warn_limit(settings, stats, store, mail, k),
                       tell=lambda k: site_problem(store, mail, k)).serve()
 

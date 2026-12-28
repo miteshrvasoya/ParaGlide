@@ -69,6 +69,7 @@ def site():
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
     app = create_app(Settings(stt=False, commands_per_minute=1000), llm=model, log=lambda m: None)
+    model.app = app
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error"))
     threading.Thread(target=server.run, daemon=True).start()
     while not server.started:
@@ -207,6 +208,22 @@ def test_classic_create(open_page, site):
     assert "saved" in site[0].seen[-1]
     row = page.locator(".data tr").nth(1).inner_text()
     assert "Dev Malik" in row and "Ladder" in row and "2027-01-01" in row
+
+
+def test_a_command_of_my_own_runs_its_steps_across_page_loads(open_page, site):
+    model = site[0]
+    saved = model.app.state.routines
+    ident = saved.save("pk_local_dev", "chase {name}", ["show me where {name} has bookings", "now open the customers for {name}"])
+    try:
+        page = open_page("/classic/")
+        command(page, model, "chase Asha",
+                step(go("bookings")), step(done=True),
+                step(go("customers")), step(done=True))
+        assert page.url.endswith("/classic/customers")
+        page.evaluate("pg.showHelp()")
+        assert "chase {name}" in page.evaluate("document.querySelector('[data-airhail-widget]').shadowRoot.textContent")
+    finally:
+        saved.delete("pk_local_dev", ident)
 
 
 # -- React app: client-side routing and home-made controls -------------------------

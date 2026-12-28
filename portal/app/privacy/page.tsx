@@ -21,6 +21,7 @@ export default function Privacy() {
         <li><b>Changes made by voice:</b> which action, when, and the scrambled id, but not what was filled in. Kept as long as the numbers.</li>
         <li><b>The words you said:</b> not kept, except in two cases. The people who run the server may keep the words of commands that failed for 14 days.
           A business may keep, for 14 days, the words of requests its app couldn&apos;t do. Those words can include names.</li>
+        <li><b>Commands you make yourself:</b> the phrase and its steps, as you wrote them, until you delete them or your account.</li>
         <li><b>Phrases that worked:</b> a keyed fingerprint of the words, not the words, so the same phrase runs faster. Kept for 90 days after last use.</li>
         <li><b>Browser extension:</b> the sites you switched it on for and, if you switch learning on, how those sites are laid out (menus, fields, buttons and the choices in drop-down lists), not the rows, amounts or what you type. What the extension sends to be learned from is deleted after 30 days.</li>
         <li><b>Activity and connections:</b> changes to settings (kept a year) and the addresses that tried to connect.</li>

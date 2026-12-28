@@ -47,7 +47,7 @@ from datetime import date
 
 from fastapi import WebSocket, WebSocketDisconnect
 
-from airhail_core import intents, phrases, protocol
+from airhail_core import intents, phrases, protocol, routines
 from airhail_core.hearing import common_words, fix_names, names_of, tidy, unknown_values
 from airhail_core import words as lang
 from airhail_core.planner import Outcome, Planner
@@ -58,7 +58,7 @@ from .auth import LEEWAY, TokenError, check_token
 from .config import Settings
 from .limits import Bucket, Limits
 from .memory import Memory, MemoryStore
-from .metrics import Stats
+from .metrics import Stats, result_of
 from .phrases import Phrases
 from .speech import Utterance, vocabulary_hint
 
@@ -107,6 +107,8 @@ class Run:
         self.kind = self.target = ""        # what its last call was about
         self.waited = 0.0                   # seconds spent waiting for the person's yes
         self.unanswered = False
+        self.seen: dict | None = None       # the screen as its last call left it
+        self.reason = ""                    # why it didn't simply work
 
 
 class Refused(Exception):
@@ -122,7 +124,8 @@ class Session:
                  memories: MemoryStore | None = None, key: str = "",
                  settings: Settings | None = None, limits: Limits | None = None,
                  stats: Stats | None = None, registry=None, model=None,
-                 phrases: Phrases | None = None, warn=None, tell=None):
+                 phrases: Phrases | None = None, warn=None, tell=None, routines=None):
+        self.routines = routines                   # "my commands" of this app's account
         self.tell = tell                           # email the owner: a site stopped matching
         self.product = None                        # the learned app of this page's site
         self.warn = warn                           # email the owner near the monthly limit
@@ -391,6 +394,10 @@ class Session:
                      "resume": self.memory.token, "resumed": resumed}
             if resumed:
                 ready["history"] = [{"text": t, "say": s} for t, s in self.memory.history]
+            if self.routines is not None:
+                mine = await asyncio.get_running_loop().run_in_executor(None, self.routines.for_command, self.key)
+                if mine:
+                    ready["routines"] = [r["phrase"] for r in mine]
             if m["warnings"]:
                 ready["warnings"] = m["warnings"]
             if self.run:
@@ -725,8 +732,8 @@ class Session:
         reply.add_done_callback(lambda f: f.cancelled() or f.exception())     # nobody's waiting
         return None
 
-    async def plan(self, run: Run, context: dict) -> Outcome:
-        steps = self.planner.steps(run.text, self.manifest, context, today=self.today,
+    async def plan(self, run: Run, context: dict, manifest: dict) -> Outcome:
+        steps = self.planner.steps(run.text, manifest, context, today=self.today,
                                    history=list(self.memory.history),
                                    should_stop=run.stop.is_set)
         return await self.carry_out(run, steps)
@@ -734,20 +741,22 @@ class Session:
     def phrase_of(self, text: str, context: dict) -> tuple[str, str]:
         return str(context.get("screen") or context.get("title") or ""), phrases.normalize(text)
 
-    async def plan_or_recall(self, run: Run, context: dict) -> tuple[Outcome, tuple | None]:
+    async def plan_or_recall(self, run: Run, context: dict,
+                             manifest: dict | None = None) -> tuple[Outcome, tuple | None]:
         """The outcome, and the remembered phrase behind it, if any."""
-        if self.phrases is None or intents.match(run.text, self.manifest, self.today or date.today()):
-            return await self.plan(run, context), None
+        manifest = manifest or self.manifest
+        if self.phrases is None or intents.match(run.text, manifest, self.today or date.today()):
+            return await self.plan(run, context, manifest), None
         where = self.phrase_of(run.text, context)
         loop = asyncio.get_running_loop()
         known = await loop.run_in_executor(None, self.phrases.find, self.key, self.who, *where)
         if known:
-            out = await self.carry_out(run, self.planner.recall(known, self.manifest, context))
+            out = await self.carry_out(run, self.planner.recall(known, manifest, context))
             if not out.ok:
                 await loop.run_in_executor(None, self.phrases.forget, self.key, self.who, *where)
             if out.reason != "forgotten":
                 return out, where
-        out = await self.plan(run, context)
+        out = await self.plan(run, context, manifest)
         if out.ok and out.repeat and not out.reason:
             await loop.run_in_executor(None, self.phrases.remember, self.key, self.who, *where, out.repeat)
             return out, where
@@ -764,6 +773,9 @@ class Session:
             if step.kind == "call":
                 answer = await self.call_app(run, step.tool, step.args, step.confirm,
                                              step.names)
+                data = answer.get("data")
+                if isinstance(data, dict) and isinstance(data.get("context"), dict):
+                    run.seen = data["context"]
             elif step.kind == "say":
                 (self.memory.session or self).post({"type": "say", "text": step.text})
             else:
@@ -775,37 +787,83 @@ class Session:
                     steps.close()
                     return Outcome(False, "Stopped.", "model", reason="stopped")
 
-    async def run_command(self, run: Run, context: dict, stt_ms: int | None) -> None:
+    async def run_one(self, run: Run, context: dict, stt_ms: int | None,
+                      manifest: dict | None = None) -> dict | None:
+        """Carry out one command and count it. The reply, or None when nobody is left to hear it."""
         t0 = time.perf_counter()
+        out, remembered = await self.plan_or_recall(run, context, manifest)
+        if self.gone and self.memory.session is None and not out.ok:
+            self.count(False, "page_closed", path=out.path, voice=run.voice, kind=run.kind,
+                       target=run.target)
+            return None
+        timing = dict(out.timing)
+        if stt_ms is not None:
+            timing["stt_ms"] = stt_ms
+        timing["server_ms"] = round((time.perf_counter() - t0) * 1000)
+        reason = "stopped" if run.stop.is_set() and not out.ok else \
+            "unanswered" if run.unanswered else out.reason
+        run.reason = reason
+        ref = self.count(out.ok, reason, path=out.path, voice=run.voice, kind=run.kind,
+                   target=run.target, text=run.text,
+                   tokens=(timing.get("tokens_in", 0), timing.get("tokens_out", 0)),
+                   model=timing.get("model", ""),
+                   ms=max(0, round(timing["server_ms"] - run.waited * 1000)) + (stt_ms or 0))
+        self.memory.add(run.text, out.say)
+        self.check_limit()
+        if ref and remembered:
+            self.learnt = {ref: remembered}
+        said = f": {run.text!r} -> {out.say!r}" if self.settings.log_speech else ""
+        self.log(f"[{self.id}] {out.path}, {'ok' if out.ok else 'not done'}, "
+                 f"{out.calls} call(s), {timing['server_ms']} ms"
+                 + (f" (speech {stt_ms} ms)" if stt_ms is not None else "")
+                 + (f" (model {timing['model_s']} s in {timing['model_rounds']} round(s))"
+                    if timing.get("model_rounds") else "") + said)
+        done = {"type": "done", "ok": out.ok, "say": out.say, "path": out.path,
+                "timing": timing, **({"ref": ref} if ref else {})}
+        return done
+
+    async def run_routine(self, run: Run, context: dict, steps: list[str], stt_ms: int | None) -> dict | None:
+        """Each step as its own command, on whatever page is open by then. Stops at the first that
+        doesn't work, is declined or is refused."""
+        done: dict = {}
+        said = []
+        for n, text in enumerate(steps, 1):
+            where = f"Step {n} of {len(steps)}"
+            if run.stop.is_set():
+                return {"type": "done", "ok": False, "say": "Stopped."}
+            if (cap := self.settings.monthly_limits.get(self.key)) and self.stats.month_count(self.key) >= cap:
+                self.check_limit()
+                return {"type": "done", "ok": False,
+                        "say": f"{where} wasn't run: this app has used all its voice commands for the month."}
+            page = await self.next_page(run)
+            if page is None:
+                return None
+            step = Run(text, run.voice)
+            step.stop = run.stop
+            (self.memory.session or self).post({"type": "say", "text": f"{where}: {text}"})
+            done = await self.run_one(step, context, stt_ms if n == 1 else None, page.manifest)
+            if done is None:
+                return None
+            context = protocol.normalize_context(step.seen) if step.seen else context
+            if step.reason == "declined":                 # "no" ends the whole routine
+                return {**done, "say": f"Stopped at step {n} of {len(steps)}. {done['say']}"}
+            if not done["ok"] or result_of(True, step.reason) == "failed":
+                return {**done, "ok": False, "say": f"{where} didn't work. {done['say']}"}
+            said.append(done["say"])
+        return {**done, "say": " ".join(x for x in said if x)}
+
+    async def run_command(self, run: Run, context: dict, stt_ms: int | None) -> None:
         try:
-            out, remembered = await self.plan_or_recall(run, context)
-            if self.gone and self.memory.session is None and not out.ok:
-                self.count(False, "page_closed", path=out.path, voice=run.voice, kind=run.kind,
-                           target=run.target)
+            found = None
+            if self.routines is not None:
+                mine = await asyncio.get_running_loop().run_in_executor(None, self.routines.for_command, self.key)
+                found = routines.match(run.text, mine)
+            if found:
+                done = await self.run_routine(run, context, found[1], stt_ms)
+            else:
+                done = await self.run_one(run, context, stt_ms)
+            if done is None:
                 return                        # the page closed halfway: nothing to report
-            timing = dict(out.timing)
-            if stt_ms is not None:
-                timing["stt_ms"] = stt_ms
-            timing["server_ms"] = round((time.perf_counter() - t0) * 1000)
-            reason = "stopped" if run.stop.is_set() and not out.ok else \
-                "unanswered" if run.unanswered else out.reason
-            ref = self.count(out.ok, reason, path=out.path, voice=run.voice, kind=run.kind,
-                       target=run.target, text=run.text,
-                       tokens=(timing.get("tokens_in", 0), timing.get("tokens_out", 0)),
-                       model=timing.get("model", ""),
-                       ms=max(0, round(timing["server_ms"] - run.waited * 1000)) + (stt_ms or 0))
-            self.memory.add(run.text, out.say)
-            self.check_limit()
-            if ref and remembered:
-                self.learnt = {ref: remembered}
-            said = f": {run.text!r} -> {out.say!r}" if self.settings.log_speech else ""
-            self.log(f"[{self.id}] {out.path}, {'ok' if out.ok else 'not done'}, "
-                     f"{out.calls} call(s), {timing['server_ms']} ms"
-                     + (f" (speech {stt_ms} ms)" if stt_ms is not None else "")
-                     + (f" (model {timing['model_s']} s in {timing['model_rounds']} round(s))"
-                        if timing.get("model_rounds") else "") + said)
-            done = {"type": "done", "ok": out.ok, "say": out.say, "path": out.path,
-                    "timing": timing, **({"ref": ref} if ref else {})}
         except Exception as e:     # never leave the app waiting
             self.log(f"[{self.id}] command failed: {type(e).__name__}"
                      + (f": {e}" if self.settings.log_speech else ""))

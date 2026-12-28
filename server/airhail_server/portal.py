@@ -76,6 +76,16 @@ class KeepUnmet(BaseModel):
     keep: bool
 
 
+class Routine(BaseModel):
+    id: int | None = None
+    phrase: str = Field(max_length=200)
+    steps: list[str] = Field(max_length=20)
+
+
+class RoutineId(BaseModel):
+    id: int
+
+
 class NewPassword(Confirm):
     new_password: str = Field(max_length=200)
 
@@ -109,7 +119,7 @@ class Pages(StaticFiles):
 
 
 def add_portal(app: FastAPI, settings: Settings, stats: Stats, store: KeyStore | None = None, model=None,
-               mail: Mail | None = None) -> None:
+               mail: Mail | None = None, routines=None) -> None:
     signed_in = SignIns()
     signing_up = SignIns(rate=1 / 900, burst=5)        # five new accounts from one address, then one every 15 minutes
 
@@ -293,6 +303,28 @@ def add_portal(app: FastAPI, settings: Settings, stats: Stats, store: KeyStore |
         who(request)
         return JSONResponse(sample.attempt(body.text), headers=HEADERS)
 
+    # -- my commands ---------------------------------------------------------------------
+    @app.get("/portal/api/routines", include_in_schema=False)
+    def my_routines(request: Request):
+        key = who(request)
+        return JSONResponse({"rows": routines.all(key) if routines else []}, headers=HEADERS)
+
+    @app.post("/portal/api/routines", include_in_schema=False)
+    def save_routine(body: Routine, request: Request):
+        same_site(request)
+        key = who(request)
+        try:
+            ident = routines.save(key, body.phrase, body.steps, body.id)
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        return JSONResponse({"id": ident}, headers=HEADERS)
+
+    @app.post("/portal/api/routines/delete", include_in_schema=False)
+    def delete_routine(body: RoutineId, request: Request):
+        same_site(request)
+        routines.delete(who(request), body.id)
+        return JSONResponse({"ok": True}, headers=HEADERS)
+
     # -- links sent by email -----------------------------------------------------------
     @app.post("/portal/api/resend", include_in_schema=False)
     def resend(request: Request):
@@ -346,7 +378,8 @@ def add_portal(app: FastAPI, settings: Settings, stats: Stats, store: KeyStore |
         d = {"account": {k: a[k] for k in ("key", "name", "owner", "email", "kind", "plan", "origins", "created")},
              "commands": stats.everything(key) if stats.on else [],
              "changes_by_voice": stats.changes(key, 100_000) if stats.on else [], "activity": store.activity(key),
-             "learned": model.everything("app:" + key) if model else {}}
+             "learned": model.everything("app:" + key) if model else {},
+             "my_commands": routines.all(key) if routines else []}
         return Response(json.dumps(d, indent=1, default=str), media_type="application/json", headers={
             **HEADERS, "Content-Disposition": 'attachment; filename="airhail-my-data.json"'})
 
@@ -359,6 +392,8 @@ def add_portal(app: FastAPI, settings: Settings, stats: Stats, store: KeyStore |
             stats.erase(key)
         if model:
             model.forget_workspace("app:" + key)
+        if routines:
+            routines.delete(key)
         store.erase(key)
         signed_in.end_all(key)
         answer = JSONResponse({"ok": True}, headers=HEADERS)

@@ -319,7 +319,7 @@ def test_a_customer_has_their_own_sign_up_sign_in_and_dashboard(own_portal):
 
     # Their own dashboard: the sites, and a code for the extension.
     expect(page.get_by_role("heading", name="My sites")).to_be_visible()
-    expect(page.locator("nav.nav").get_by_role("link")).to_have_count(4)
+    expect(page.locator("nav.nav").get_by_role("link")).to_have_count(5)
     page.get_by_role("button", name="Get a code").click()
     code = page.locator("code[aria-label='Your code']").inner_text()
     assert len(code) >= 6

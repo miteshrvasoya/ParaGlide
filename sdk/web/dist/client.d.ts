@@ -99,6 +99,7 @@ export declare class AirHailClient {
     /** What was asked in this tab, newest first. */
     history(): string[];
     /** What can be said, in the panel: first what fits the screen that is showing. */
+    private routines;
     showHelp(): void;
     private chosen;
     private settings;

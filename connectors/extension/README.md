@@ -70,6 +70,12 @@ when you have had enough.
 If something learned can't be found later, **My sites** in the portal says so (and emails you, if
 the server sends email). There you can also go back to an earlier version of what was learned.
 
+### My commands
+
+In the portal, **My commands** gives one phrase to a list of commands, such as "chase up {customer}".
+Each line runs as if you had said it, so changes still ask first. A business account's **Team
+commands** work the same for everyone using its app.
+
 ### Commands from what was learned
 
 On a site you have taught it, a signed-in browser can also go to a screen that no menu on the page

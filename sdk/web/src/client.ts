@@ -481,6 +481,8 @@ export class AirHailClient {
   }
 
   /** What can be said, in the panel: first what fits the screen that is showing. */
+  private routines: string[] = [];
+
   showHelp(): void {
     const m = this.manifest();
     const title = (x: Msg) => String(x.title || x.id);
@@ -506,6 +508,12 @@ export class AirHailClient {
     }
     if (openDialog()) put("Close this pop-up", "close the popup");
     if (document.documentElement.scrollHeight > innerHeight + 40) put("Scroll down", "scroll down");
+
+    group = "Your commands";
+    for (const phrase of this.routines) {
+      const at = phrase.indexOf("{");
+      put(phrase, at < 0 ? phrase : phrase.slice(0, at), at < 0);
+    }
 
     group = "Anywhere in this app";
     for (const x of m.queries.slice(0, 4)) add(title(x), title(x), x.params);
@@ -727,6 +735,7 @@ export class AirHailClient {
   private handle(m: Msg): void {
     switch (m.type) {
       case "ready":
+        this.routines = (m.routines || []).map(String);
         this.keep("resume", m.resume);
         this.retry = 0;
         for (const w of m.warnings || []) {           // for the developer, each once

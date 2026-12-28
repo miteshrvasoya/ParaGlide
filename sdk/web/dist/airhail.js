@@ -2062,6 +2062,8 @@ registerProcessor("pg-capture", PgCapture);
           settle().then(() => this.learnHere());
         }, 300);
       };
+      /** What can be said, in the panel: first what fits the screen that is showing. */
+      this.routines = [];
       this.onLook = () => {
         if (this.mode !== "always" || !this.ready) return;
         if (document.hidden) {
@@ -2518,7 +2520,6 @@ registerProcessor("pg-capture", PgCapture);
         return [];
       }
     }
-    /** What can be said, in the panel: first what fits the screen that is showing. */
     showHelp() {
       const m = this.manifest();
       const title = (x) => String(x.title || x.id);
@@ -2542,6 +2543,11 @@ registerProcessor("pg-capture", PgCapture);
       }
       if (openDialog()) put("Close this pop-up", "close the popup");
       if (document.documentElement.scrollHeight > innerHeight + 40) put("Scroll down", "scroll down");
+      group = "Your commands";
+      for (const phrase of this.routines) {
+        const at = phrase.indexOf("{");
+        put(phrase, at < 0 ? phrase : phrase.slice(0, at), at < 0);
+      }
       group = "Anywhere in this app";
       for (const x of m.queries.slice(0, 4)) add(title(x), title(x), x.params);
       for (const x of m.actions.filter((a) => a.risk !== "blocked").slice(0, 4)) add(title(x), title(x), x.params);
@@ -2756,6 +2762,7 @@ registerProcessor("pg-capture", PgCapture);
     handle(m) {
       switch (m.type) {
         case "ready":
+          this.routines = (m.routines || []).map(String);
           this.keep("resume", m.resume);
           this.retry = 0;
           for (const w of m.warnings || []) {

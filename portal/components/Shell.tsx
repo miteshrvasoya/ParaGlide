@@ -8,11 +8,11 @@ import { PortalData, usePortal } from "./data";
 import { Badge } from "./ui";
 
 const NAV: [string, string][] = [
-  ["/", "Overview"], ["/analytics", "Analytics"], ["/usage", "Usage"], ["/failures", "Failures"], ["/setup", "Setup & connection"],
+  ["/", "Overview"], ["/analytics", "Analytics"], ["/usage", "Usage"], ["/failures", "Failures"], ["/commands", "Team commands"], ["/setup", "Setup & connection"],
   ["/settings", "Settings"], ["/activity", "Activity"], ["/help", "Help"],
 ];
 
-const MINE: [string, string][] = [["/me", "Overview"], ["/me/sites", "My sites"], ["/me/settings", "Settings"], ["/me/help", "Help"]];
+const MINE: [string, string][] = [["/me", "Overview"], ["/me/sites", "My sites"], ["/me/commands", "My commands"], ["/me/settings", "Settings"], ["/me/help", "Help"]];
 
 /** Shown until the email address is confirmed; voice doesn't work before that. */
 function Unverified() {
