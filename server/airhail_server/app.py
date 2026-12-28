@@ -182,6 +182,7 @@ def create_app(settings: Settings | None = None, llm=..., transcriber=..., log=p
     async def session(ws: WebSocket, key: str = ""):
         await ws.accept()            # first, or the browser never learns the reason
         origin = ws.headers.get("origin") or ""
+        print(origin, key)
         if not settings.key_allows(key, origin):
             if key in settings.keys:                 # a known app, from an address it didn't list
                 store.record_seen(key, "bad_origin", origin)
