@@ -14,6 +14,9 @@ RISKY_WORDS = re.compile(
 # Fields an agent must never fill in, whatever it is asked.
 SECRET_FIELD = re.compile(r"pass(word|code|phrase)|\bpin\b(?! ?code)|\botp\b|cvv|cvc|card ?number|cc-|"
                           r"secret|api ?key|token", re.I)
+# "Search by mobile, name, card number" finds a customer (a membership card); it takes no payment card.
+LOOKUP = re.compile(r"\b(mobile|phone)\b", re.I)
+CARD_NUMBER = re.compile(r"card ?number", re.I)
 
 
 # On a page nobody has described to us, any button that sounds like it changes data asks first.
@@ -73,4 +76,8 @@ def is_secret_field(*descriptions: str) -> bool:
     """A field for passwords, card numbers, one-time codes and similar."""
     def plain(d: str) -> str:                    # "user_pin", "apiKey" -> words
         return re.sub(r"[_\-.]+", " ", re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", d))
-    return any(SECRET_FIELD.search(d) or SECRET_FIELD.search(plain(d)) for d in descriptions if d)
+    def secret(d: str) -> bool:
+        if LOOKUP.search(d):
+            d = CARD_NUMBER.sub("", d)
+        return bool(SECRET_FIELD.search(d))
+    return any(secret(d) or secret(plain(d)) for d in descriptions if d)

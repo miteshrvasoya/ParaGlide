@@ -17,4 +17,6 @@ def test_dots_leave_long_numbers_only(heard, written):
 
 def test_a_postcode_is_not_a_secret_pin():
     assert not is_secret_field("Pin Code") and not is_secret_field("Customer mobile")
+    assert not is_secret_field("Search by Mobile, Name, Card Number")
+    assert is_secret_field("Card Number") and is_secret_field("cardNumber")
     assert is_secret_field("Login PIN") and is_secret_field("Card PIN") and is_secret_field("password")

@@ -70,9 +70,13 @@ def test_search_boxes_that_only_look_secret_are_filled(open_page, site):
     page.evaluate("""() => document.body.insertAdjacentHTML("beforeend",
         '<label>Mobile search <input id="m" autocomplete="new-password"></label>'
         + '<label>Pin Code <input id="p"></label><label>Login PIN <input id="s"></label>'
-        + '<label>Key <input id="k" type="password"></label>')""")
+        + '<label>Key <input id="k" type="password"></label>'
+        + '<input id="c" autocomplete="off" placeholder="Search by Mobile, Name, Card Number">'
+        + '<label>Card Number <input id="card"></label>')""")
     command(page, site[0], "fill the order in",
-            step(fill("Mobile search", "9000000000"), fill("Pin Code", "380001"), done=True))
+            step(fill("Mobile search", "9000000000"), fill("Pin Code", "380001"),
+                 fill("Search by Mobile, Name, Card Number", "9000000001"), done=True))
+    assert page.input_value("#c") == "9000000001"
     assert (page.input_value("#m"), page.input_value("#p")) == ("9000000000", "380001")
     screen = site[0].seen[-1]
-    assert screen.count("secret: the person must type it") == 2
+    assert screen.count("secret: the person must type it") == 3

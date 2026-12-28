@@ -1,5 +1,6 @@
 // src/dom.ts
 var SECRET = /pass(word|code|phrase)|\bpin\b(?! ?code)|\botp\b|cvv|cvc|card ?number|secret|api ?key|token/i;
+var spoken = (t) => /\b(mobile|phone)\b/i.test(t) ? t.replace(/card ?number/gi, "") : t;
 var CONTROLS = "input, select, textarea, button, [role=combobox], [role=textbox], [role=listbox]";
 var WIDGET_ATTR = "data-airhail-widget";
 function clean(text2, max = 80) {
@@ -148,7 +149,7 @@ function isSecretName(name) {
 function isSecret(el, label = labelOf(el)) {
   const he = el;
   const auto = he.getAttribute("autocomplete") || "";
-  return he.type === "password" || /cc-|current-password|one-time-code/.test(auto) || !["none", "", void 0].includes(styleOf(he).webkitTextSecurity) || [label, he.name, he.id, he.placeholder].some((t) => typeof t === "string" && SECRET.test(t));
+  return he.type === "password" || /cc-|current-password|one-time-code/.test(auto) || !["none", "", void 0].includes(styleOf(he).webkitTextSecurity) || [label, he.name, he.id, he.placeholder].some((t) => typeof t === "string" && SECRET.test(spoken(t)));
 }
 var COUNTER = "airhail:refs";
 var counter = 0;

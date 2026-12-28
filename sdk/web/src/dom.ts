@@ -2,6 +2,8 @@
  *  They work inside open shadow roots and same-origin frames too. */
 
 const SECRET = /pass(word|code|phrase)|\bpin\b(?! ?code)|\botp\b|cvv|cvc|card ?number|secret|api ?key|token/i;
+// "Search by mobile, name, card number" finds a customer (a membership card); it takes no payment card.
+const spoken = (t: string) => (/\b(mobile|phone)\b/i.test(t) ? t.replace(/card ?number/gi, "") : t);
 const CONTROLS = "input, select, textarea, button, [role=combobox], [role=textbox], [role=listbox]";
 
 export const WIDGET_ATTR = "data-airhail-widget";
@@ -177,7 +179,7 @@ export function isSecret(el: Element, label = labelOf(el)): boolean {
   // suggestions. A real password box is type=password, or says so in its label or name.
   return he.type === "password" || /cc-|current-password|one-time-code/.test(auto)
     || !["none", "", undefined].includes((styleOf(he) as any).webkitTextSecurity)
-    || [label, he.name, he.id, he.placeholder].some((t) => typeof t === "string" && SECRET.test(t));
+    || [label, he.name, he.id, he.placeholder].some((t) => typeof t === "string" && SECRET.test(spoken(t)));
 }
 
 // -- refs: short names for elements, so the server can point at them ----------------
