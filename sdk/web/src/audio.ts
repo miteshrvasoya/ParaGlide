@@ -135,12 +135,12 @@ export class Voice {
     return this.available && (speechSynthesis.speaking || speechSynthesis.pending);
   }
 
-  say(text: string): Promise<void> {
+  say(text: string, rate = 1.05): Promise<void> {
     if (!this.available || !text) return Promise.resolve();
     return new Promise((resolve) => {
       const u = new SpeechSynthesisUtterance(text.slice(0, 300));
       if (this.lang) u.lang = this.lang;
-      u.rate = 1.05;
+      u.rate = rate;
       u.onend = u.onerror = () => resolve();
       speechSynthesis.cancel();
       speechSynthesis.speak(u);

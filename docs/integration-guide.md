@@ -44,7 +44,7 @@ With a bundler, build the package in `sdk/web` and use `import { init } from "@a
 | `lang` | browser language | language for browser speech, for example `en-IN` or `hi-IN` |
 | `discover` | `true` | find screens in your menus; `{ selector }` to say where the menus are |
 | `navigate` | sets `location.hash` or `location` | how to open a discovered screen's URL in your router |
-| `shortcuts` | `ctrl+k`, `ctrl+shift+space` | panel and talk shortcuts; `false` turns one off |
+| `shortcuts` | `ctrl+k`, `ctrl+shift+space` | panel and talk shortcuts; `false` turns one off. People can change the others, spoken replies and their speed with the panel's gear button |
 | `ui` | `true` | the built-in mic button and panel; `false` to build your own UI on the events |
 
 ## 2. Screens

@@ -66,6 +66,11 @@ const CSS = (accent: string) => `
 .toasts { display: flex; flex-direction: column; gap: 6px; align-items: inherit; }
 .toast { background: #111827; color: #fff; font-size: 13px; padding: 8px 12px; border-radius: 10px; max-width: 340px; box-shadow: 0 6px 20px rgba(0,0,0,.2); }
 .toast a { color: #93c5fd; }
+.group { font-size: 11px; color: #6b7280; text-transform: uppercase; letter-spacing: .04em; margin: 6px 0 2px; }
+.set { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 6px 0; }
+.set select, .key { font-size: 12px; border: 1px solid #d1d5db; border-radius: 6px; background: #fff; color: #111827; padding: 3px 8px; }
+.key { cursor: pointer; min-width: 110px; } .note { font-size: 12px; color: #b91c1c; min-height: 15px; }
+.settings button.off { margin: 0; padding: 3px 8px; }
 .hint { font-size: 11px; color: #9ca3af; padding: 0 14px 8px; }
 `;
 
@@ -79,7 +84,20 @@ export interface WidgetHandlers {
   /** True once, the first time this person sees the panel. */
   firstTime: () => boolean;
   history: () => string[];
+  settings: () => Settings;
+  change: (patch: Partial<Settings>) => void;
+  /** Back to the app's own shortcuts. */
+  resetKeys: () => void;
 }
+
+/** What each person chooses for themselves. A shortcut is "" when they turned it off, and
+ *  false when the app has none, so there is nothing to choose. */
+export interface Settings { aloud: boolean; rate: number; panel: string | false; talk: string | false }
+
+export const keyName = (spec: string) => spec.split("+")
+  .map((k) => k.length === 1 ? k.toUpperCase() : k[0].toUpperCase() + k.slice(1)).join("+");
+
+const SPEEDS: [number, string][] = [[0.8, "Slow"], [1.05, "Normal"], [1.3, "Fast"], [1.6, "Very fast"]];
 
 const STATUS: Record<State, string> = {
   connecting: "Connecting...", idle: "Ready", listening: "Listening...", standby: "Waiting for your wake word",
@@ -107,6 +125,7 @@ export class Widget {
           <div class="head"><b></b>
             <span class="tools"><button class="tool past" title="Earlier commands">History</button>
             <button class="tool help" title="What can I say?" aria-label="What can I say?">?</button>
+            <button class="tool gear" title="Settings" aria-label="Settings">&#9881;</button>
             <select class="mode" aria-label="Listening mode" ${opts.voice ? "" : "hidden"}>
               <option value="push">Push to talk</option>
               <option value="after-task">Hands-free</option>
@@ -145,6 +164,7 @@ export class Widget {
     }
     this.$(".help").onclick = () => this.on.help();
     this.$(".past").onclick = () => this.showPast();
+    this.$(".gear").onclick = () => this.showSettings();
     const input = this.$(".row input") as HTMLInputElement;
     let back = -1;                                 // how far up in the earlier commands
     const send = () => {
@@ -208,15 +228,93 @@ export class Widget {
   }
   private greeted = false;
 
-  private tour(): void {
+  private tour(step = 0): void {
     if (this.confirming) return;
+    const steps = [
+      ["New here?", "Press the microphone or type what you need, such as \"open\" and a screen's name."],
+      ["You stay in control", "Anything that changes data asks you first. Afterwards you may see Undo, and "
+        + "\"That was wrong\" tells us a reply missed. Esc stops."],
+      ["Make it yours", "The gear button turns spoken replies on or off, sets their speed and changes the "
+        + "shortcuts. The ? button shows what you can say on each screen."],
+    ];
+    const last = step === steps.length - 1;
     const box = document.createElement("div");
     box.className = "box results tour";
-    box.innerHTML = `<div class="q">New here?</div><div>Press the microphone or type what you need, such as
-      "open" and a screen's name. Anything that changes data asks you first.</div>
-      <button class="btn show">What can I say?</button><button class="btn ghost shut">Got it</button>`;
-    (box.querySelector(".show") as HTMLElement).onclick = () => this.on.help();
+    box.innerHTML = `<div class="q"></div><div class="body"></div>
+      <button class="btn ${last ? "show" : "next"}">${last ? "What can I say?" : "Next"}</button>
+      <button class="btn ghost shut">Got it</button>`;
+    (box.querySelector(".q") as HTMLElement).textContent = `${steps[step][0]} (${step + 1} of ${steps.length})`;
+    (box.querySelector(".body") as HTMLElement).textContent = steps[step][1];
+    (box.querySelector(".btn") as HTMLElement).onclick = () => (last ? this.on.help() : this.tour(step + 1));
     (box.querySelector(".shut") as HTMLElement).onclick = () => this.slot(null);
+    this.slot(box);
+  }
+
+  /** True while a new shortcut is being pressed, so the old ones keep quiet. */
+  recording = false;
+  setHint(text: string): void { this.$(".hint").textContent = text; }
+
+  private showSettings(): void {
+    if (this.confirming) return;
+    const now = this.on.settings();
+    const box = document.createElement("div");
+    box.className = "box results settings";
+    box.innerHTML = `<div class="q">Settings</div>
+      <label class="set">Read replies aloud <input type="checkbox" class="aloud"></label>
+      <label class="set">Speaking speed <select class="rate"></select></label>
+      <div class="keys"></div><div class="note" role="status"></div>
+      <button class="btn ghost reset">Reset shortcuts</button><button class="btn ghost shut">Close</button>`;
+    const aloud = box.querySelector(".aloud") as HTMLInputElement;
+    aloud.checked = now.aloud;
+    aloud.onchange = () => this.on.change({ aloud: aloud.checked });
+    const rate = box.querySelector(".rate") as HTMLSelectElement;
+    for (const [value, label] of SPEEDS) rate.add(new Option(label, String(value), false, value === now.rate));
+    rate.onchange = () => this.on.change({ rate: Number(rate.value) });
+    const note = box.querySelector(".note") as HTMLElement;
+    const keys = box.querySelector(".keys") as HTMLElement;
+    for (const [name, label] of [["panel", "Open the panel"], ["talk", "Talk"]] as const) {
+      if (now[name] === false) continue;
+      const row = document.createElement("div");
+      row.className = "set";
+      row.innerHTML = `<span></span><span><button class="key key-${name}"></button> <button class="btn ghost off">Off</button></span>`;
+      (row.querySelector("span") as HTMLElement).textContent = label;
+      const key = row.querySelector(".key") as HTMLButtonElement;
+      key.setAttribute("aria-label", `Change the shortcut: ${label}`);
+      const show = () => {
+        const spec = this.on.settings()[name];
+        key.textContent = spec ? keyName(spec) : "Off";
+      };
+      const stop = () => { this.recording = false; show(); };
+      key.onclick = () => { this.recording = true; note.textContent = ""; key.textContent = "Press the keys..."; };
+      key.onblur = stop;
+      key.addEventListener("keyup", (e) => e.preventDefault());        // Space would press it again
+      key.addEventListener("keydown", (e) => {
+        if (!this.recording) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (["Control", "Shift", "Alt", "Meta"].includes(e.key)) return;
+        if (e.key === "Escape") return stop();
+        const k = e.code === "Space" ? "space" : e.key.toLowerCase();
+        const spec = [e.ctrlKey && "ctrl", e.altKey && "alt", e.shiftKey && "shift", e.metaKey && "meta", k]
+          .filter(Boolean).join("+");
+        const other = this.on.settings()[name === "panel" ? "talk" : "panel"];
+        if (k === "+" || !(e.ctrlKey || e.altKey || e.metaKey || /^f\d+$/.test(k))) {
+          note.textContent = "Use Ctrl or Alt with another key, or a function key.";
+          return;
+        }
+        if (spec === other) { note.textContent = "That shortcut is already used."; return; }
+        this.on.change({ [name]: spec });
+        note.textContent = "";
+        stop();
+      });
+      (row.querySelector(".off") as HTMLElement).onclick = () => { this.on.change({ [name]: "" }); show(); };
+      keys.appendChild(row);
+      show();
+    }
+    const reset = box.querySelector(".reset") as HTMLElement;
+    reset.hidden = !keys.children.length;
+    reset.onclick = () => { this.on.resetKeys(); this.showSettings(); };
+    (box.querySelector(".shut") as HTMLElement).onclick = () => { this.recording = false; this.slot(null); };
     this.slot(box);
   }
   close(): void { this.$(".panel").classList.remove("open"); }
@@ -286,7 +384,7 @@ export class Widget {
   /** Only the last command can be undone. */
   dropUndo(): void { this.root.querySelectorAll(".after .undo").forEach((b) => b.remove()); }
 
-  private showList(title: string, empty: string, items: { label: string; click: () => void }[]): void {
+  private showList(title: string, empty: string, items: { label: string; click: () => void; group?: string }[]): void {
     if (this.confirming) return;                   // a question is waiting for an answer
     this.open();
     const box = document.createElement("div");
@@ -294,7 +392,14 @@ export class Widget {
     box.innerHTML = `<div class="q"></div><div class="list"></div><button class="btn ghost shut">Close</button>`;
     (box.querySelector(".q") as HTMLElement).textContent = items.length ? title : empty;
     const list = box.querySelector(".list") as HTMLElement;
+    let group = "";
     for (const it of items) {
+      if (it.group && it.group !== group) {
+        const head = document.createElement("div");
+        head.className = "group";
+        head.textContent = group = it.group;
+        list.appendChild(head);
+      }
       const b = document.createElement("button");
       b.className = "item";
       b.textContent = it.label;
@@ -306,9 +411,9 @@ export class Widget {
   }
 
   /** `run`: complete as it is. Otherwise it goes into the box, to be finished. */
-  showHelp(items: { label: string; text: string; run: boolean }[]): void {
+  showHelp(items: { label: string; text: string; run: boolean; group?: string }[]): void {
     this.showList("You can say, or type:", "Ask for any screen by its name.", items.map((it) => (
-      { label: it.label, click: () => (it.run ? this.on.submit(it.text) : this.suggest(it.text, false)) })));
+      { label: it.label, group: it.group, click: () => (it.run ? this.on.submit(it.text) : this.suggest(it.text, false)) })));
   }
 
   private showPast(): void {
@@ -317,6 +422,7 @@ export class Widget {
   }
 
   private slot(el: HTMLElement | null): void {
+    this.recording = false;
     const s = this.$(".slot");
     s.innerHTML = "";
     if (el) s.appendChild(el);

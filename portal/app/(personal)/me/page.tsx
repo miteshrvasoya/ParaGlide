@@ -32,7 +32,7 @@ export default function MyOverview() {
       <Ranges days={days} onChange={setDays} />
       <section className="tiles" aria-label="Summary">
         <Tile name="Commands" value={d ? number(d.totals.commands) : "–"} lines={[d && d.totals.voice > 0 && `${percent(d.totals.voice / Math.max(1, d.totals.commands))} spoken`]} />
-        <Tile name="Success rate" value={d ? percent(d.totals.rate) : "–"} />
+        <Tile name="Success rate" value={d ? percent(d.totals.rate) : "–"} lines={[d && d.wrong > 0 && `${number(d.wrong)} marked “That was wrong”`]} />
         <Tile name="Typical time" value={d ? time(d.totals.typical_ms) : "–"} />
         <TimeSavedTile d={d} />
         <Tile name="Sites on" value={on === null ? "–" : number(on)} lines={[<Link key="s" href="/me/sites">See your sites</Link>]} />

@@ -1171,12 +1171,12 @@ var Voice = class {
   get speaking() {
     return this.available && (speechSynthesis.speaking || speechSynthesis.pending);
   }
-  say(text2) {
+  say(text2, rate = 1.05) {
     if (!this.available || !text2) return Promise.resolve();
     return new Promise((resolve) => {
       const u = new SpeechSynthesisUtterance(text2.slice(0, 300));
       if (this.lang) u.lang = this.lang;
-      u.rate = 1.05;
+      u.rate = rate;
       u.onend = u.onerror = () => resolve();
       speechSynthesis.cancel();
       speechSynthesis.speak(u);
@@ -1453,8 +1453,15 @@ var CSS2 = (accent) => `
 .toasts { display: flex; flex-direction: column; gap: 6px; align-items: inherit; }
 .toast { background: #111827; color: #fff; font-size: 13px; padding: 8px 12px; border-radius: 10px; max-width: 340px; box-shadow: 0 6px 20px rgba(0,0,0,.2); }
 .toast a { color: #93c5fd; }
+.group { font-size: 11px; color: #6b7280; text-transform: uppercase; letter-spacing: .04em; margin: 6px 0 2px; }
+.set { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 6px 0; }
+.set select, .key { font-size: 12px; border: 1px solid #d1d5db; border-radius: 6px; background: #fff; color: #111827; padding: 3px 8px; }
+.key { cursor: pointer; min-width: 110px; } .note { font-size: 12px; color: #b91c1c; min-height: 15px; }
+.settings button.off { margin: 0; padding: 3px 8px; }
 .hint { font-size: 11px; color: #9ca3af; padding: 0 14px 8px; }
 `;
+var keyName = (spec2) => spec2.split("+").map((k) => k.length === 1 ? k.toUpperCase() : k[0].toUpperCase() + k.slice(1)).join("+");
+var SPEEDS = [[0.8, "Slow"], [1.05, "Normal"], [1.3, "Fast"], [1.6, "Very fast"]];
 var STATUS = {
   connecting: "Connecting...",
   idle: "Ready",
@@ -1476,6 +1483,8 @@ var Widget = class {
       }, 60));
     });
     this.greeted = false;
+    /** True while a new shortcut is being pressed, so the old ones keep quiet. */
+    this.recording = false;
     this.host = document.createElement("div");
     this.host.setAttribute(WIDGET_ATTR, "panel");
     this.root = this.host.attachShadow({ mode: opts.guarded ? "closed" : "open" });
@@ -1487,6 +1496,7 @@ var Widget = class {
           <div class="head"><b></b>
             <span class="tools"><button class="tool past" title="Earlier commands">History</button>
             <button class="tool help" title="What can I say?" aria-label="What can I say?">?</button>
+            <button class="tool gear" title="Settings" aria-label="Settings">&#9881;</button>
             <select class="mode" aria-label="Listening mode" ${opts.voice ? "" : "hidden"}>
               <option value="push">Push to talk</option>
               <option value="after-task">Hands-free</option>
@@ -1528,6 +1538,7 @@ var Widget = class {
     }
     this.$(".help").onclick = () => this.on.help();
     this.$(".past").onclick = () => this.showPast();
+    this.$(".gear").onclick = () => this.showSettings();
     const input = this.$(".row input");
     let back = -1;
     const send = () => {
@@ -1598,15 +1609,107 @@ var Widget = class {
       if (this.on.firstTime()) this.tour();
     }
   }
-  tour() {
+  tour(step = 0) {
     if (this.confirming) return;
+    const steps = [
+      ["New here?", `Press the microphone or type what you need, such as "open" and a screen's name.`],
+      ["You stay in control", 'Anything that changes data asks you first. Afterwards you may see Undo, and "That was wrong" tells us a reply missed. Esc stops.'],
+      ["Make it yours", "The gear button turns spoken replies on or off, sets their speed and changes the shortcuts. The ? button shows what you can say on each screen."]
+    ];
+    const last = step === steps.length - 1;
     const box = document.createElement("div");
     box.className = "box results tour";
-    box.innerHTML = `<div class="q">New here?</div><div>Press the microphone or type what you need, such as
-      "open" and a screen's name. Anything that changes data asks you first.</div>
-      <button class="btn show">What can I say?</button><button class="btn ghost shut">Got it</button>`;
-    box.querySelector(".show").onclick = () => this.on.help();
+    box.innerHTML = `<div class="q"></div><div class="body"></div>
+      <button class="btn ${last ? "show" : "next"}">${last ? "What can I say?" : "Next"}</button>
+      <button class="btn ghost shut">Got it</button>`;
+    box.querySelector(".q").textContent = `${steps[step][0]} (${step + 1} of ${steps.length})`;
+    box.querySelector(".body").textContent = steps[step][1];
+    box.querySelector(".btn").onclick = () => last ? this.on.help() : this.tour(step + 1);
     box.querySelector(".shut").onclick = () => this.slot(null);
+    this.slot(box);
+  }
+  setHint(text2) {
+    this.$(".hint").textContent = text2;
+  }
+  showSettings() {
+    if (this.confirming) return;
+    const now = this.on.settings();
+    const box = document.createElement("div");
+    box.className = "box results settings";
+    box.innerHTML = `<div class="q">Settings</div>
+      <label class="set">Read replies aloud <input type="checkbox" class="aloud"></label>
+      <label class="set">Speaking speed <select class="rate"></select></label>
+      <div class="keys"></div><div class="note" role="status"></div>
+      <button class="btn ghost reset">Reset shortcuts</button><button class="btn ghost shut">Close</button>`;
+    const aloud = box.querySelector(".aloud");
+    aloud.checked = now.aloud;
+    aloud.onchange = () => this.on.change({ aloud: aloud.checked });
+    const rate = box.querySelector(".rate");
+    for (const [value, label] of SPEEDS) rate.add(new Option(label, String(value), false, value === now.rate));
+    rate.onchange = () => this.on.change({ rate: Number(rate.value) });
+    const note = box.querySelector(".note");
+    const keys = box.querySelector(".keys");
+    for (const [name, label] of [["panel", "Open the panel"], ["talk", "Talk"]]) {
+      if (now[name] === false) continue;
+      const row = document.createElement("div");
+      row.className = "set";
+      row.innerHTML = `<span></span><span><button class="key key-${name}"></button> <button class="btn ghost off">Off</button></span>`;
+      row.querySelector("span").textContent = label;
+      const key2 = row.querySelector(".key");
+      key2.setAttribute("aria-label", `Change the shortcut: ${label}`);
+      const show = () => {
+        const spec2 = this.on.settings()[name];
+        key2.textContent = spec2 ? keyName(spec2) : "Off";
+      };
+      const stop = () => {
+        this.recording = false;
+        show();
+      };
+      key2.onclick = () => {
+        this.recording = true;
+        note.textContent = "";
+        key2.textContent = "Press the keys...";
+      };
+      key2.onblur = stop;
+      key2.addEventListener("keyup", (e) => e.preventDefault());
+      key2.addEventListener("keydown", (e) => {
+        if (!this.recording) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (["Control", "Shift", "Alt", "Meta"].includes(e.key)) return;
+        if (e.key === "Escape") return stop();
+        const k = e.code === "Space" ? "space" : e.key.toLowerCase();
+        const spec2 = [e.ctrlKey && "ctrl", e.altKey && "alt", e.shiftKey && "shift", e.metaKey && "meta", k].filter(Boolean).join("+");
+        const other = this.on.settings()[name === "panel" ? "talk" : "panel"];
+        if (k === "+" || !(e.ctrlKey || e.altKey || e.metaKey || /^f\d+$/.test(k))) {
+          note.textContent = "Use Ctrl or Alt with another key, or a function key.";
+          return;
+        }
+        if (spec2 === other) {
+          note.textContent = "That shortcut is already used.";
+          return;
+        }
+        this.on.change({ [name]: spec2 });
+        note.textContent = "";
+        stop();
+      });
+      row.querySelector(".off").onclick = () => {
+        this.on.change({ [name]: "" });
+        show();
+      };
+      keys.appendChild(row);
+      show();
+    }
+    const reset = box.querySelector(".reset");
+    reset.hidden = !keys.children.length;
+    reset.onclick = () => {
+      this.on.resetKeys();
+      this.showSettings();
+    };
+    box.querySelector(".shut").onclick = () => {
+      this.recording = false;
+      this.slot(null);
+    };
     this.slot(box);
   }
   close() {
@@ -1704,7 +1807,14 @@ var Widget = class {
     box.innerHTML = `<div class="q"></div><div class="list"></div><button class="btn ghost shut">Close</button>`;
     box.querySelector(".q").textContent = items.length ? title : empty;
     const list = box.querySelector(".list");
+    let group = "";
     for (const it of items) {
+      if (it.group && it.group !== group) {
+        const head = document.createElement("div");
+        head.className = "group";
+        head.textContent = group = it.group;
+        list.appendChild(head);
+      }
       const b = document.createElement("button");
       b.className = "item";
       b.textContent = it.label;
@@ -1719,7 +1829,7 @@ var Widget = class {
   }
   /** `run`: complete as it is. Otherwise it goes into the box, to be finished. */
   showHelp(items) {
-    this.showList("You can say, or type:", "Ask for any screen by its name.", items.map((it) => ({ label: it.label, click: () => it.run ? this.on.submit(it.text) : this.suggest(it.text, false) })));
+    this.showList("You can say, or type:", "Ask for any screen by its name.", items.map((it) => ({ label: it.label, group: it.group, click: () => it.run ? this.on.submit(it.text) : this.suggest(it.text, false) })));
   }
   showPast() {
     this.showList(
@@ -1729,6 +1839,7 @@ var Widget = class {
     );
   }
   slot(el) {
+    this.recording = false;
     const s = this.$(".slot");
     s.innerHTML = "";
     if (el) s.appendChild(el);
@@ -1929,8 +2040,10 @@ var AirHailClient = class {
     };
     this.onKey = (e) => {
       if (!e.isTrusted) return;
-      const panel = parseKeys(this.opts.shortcuts?.panel ?? "ctrl+k");
-      const talk = parseKeys(this.opts.shortcuts?.talk ?? "ctrl+shift+space");
+      if (this.widget?.recording) return;
+      const keys = this.settings();
+      const panel = parseKeys(keys.panel);
+      const talk = parseKeys(keys.talk);
       if (panel?.(e)) {
         e.preventDefault();
         this.widget?.inUse ? this.widget.close() : this.widget?.focusInput();
@@ -1956,9 +2069,6 @@ var AirHailClient = class {
     const ui = opts.ui === void 0 ? true : opts.ui;
     if (ui) {
       const cfg = typeof ui === "object" ? ui : {};
-      const panel = opts.shortcuts?.panel ?? "ctrl+k";
-      const talk = opts.shortcuts?.talk ?? "ctrl+shift+space";
-      const hint = [panel && `${panel} to type`, talk && `${talk} to talk`, "Esc to stop"].filter(Boolean).join(" \xB7 ").replace(/\bctrl\b/gi, "Ctrl").replace(/\balt\b/gi, "Alt").replace(/\+([a-z])\b/g, (_, k) => "+" + k.toUpperCase()).replace(/\bshift\b/gi, "Shift").replace(/\bspace\b/gi, "Space");
       const start = () => {
         if (this.closed) return;
         this.widget = new Widget({
@@ -1968,7 +2078,7 @@ var AirHailClient = class {
           examples: this.opts.examples || [],
           mode: this.mode,
           voice: true,
-          shortcutHint: hint,
+          shortcutHint: this.hint(),
           guarded: !!opts.host,
           always: !opts.host || opts.listen === "always",
           wake: opts.host || opts.wakeWordFixed ? void 0 : this.wakeWords().join(", ")
@@ -1980,6 +2090,9 @@ var AirHailClient = class {
           wake: (t) => this.setWakeWords(t.split(",")),
           help: () => this.showHelp(),
           history: () => this.history(),
+          settings: () => this.settings(),
+          change: (patch) => this.change(patch),
+          resetKeys: () => this.change({ panel: void 0, talk: void 0 }),
           firstTime: () => {
             if (this.recall("seen", true)) return false;
             return this.keep("seen", "1", true);
@@ -2375,18 +2488,71 @@ var AirHailClient = class {
       return [];
     }
   }
-  /** What can be said here, in the panel. */
+  /** What can be said, in the panel: first what fits the screen that is showing. */
   showHelp() {
     const m = this.manifest();
     const title = (x) => String(x.title || x.id);
     const items = [];
-    const add = (label, text2, list = [], params) => items.push({ label, text: text2, run: !Object.keys(params || {}).length });
-    for (const x of m.queries.slice(0, 4)) add(title(x), title(x), [], x.params);
-    for (const x of m.actions.filter((a) => a.risk !== "blocked").slice(0, 4)) add(title(x), title(x), [], x.params);
-    for (const x of m.tasks.slice(0, 3)) add(title(x), title(x), [], x.params);
-    for (const x of m.search.slice(0, 3)) items.push({ label: `Find a ${x.type}`, text: `find ${x.type} `, run: false });
-    for (const x of m.screens.slice(0, 12)) add(`Open ${title(x)}`, `open ${title(x)}`);
+    let group = "On this screen";
+    const put = (label, text2, run = true) => items.push({ label, text: text2, run, group });
+    const add = (label, text2, params) => put(label, text2, !Object.keys(params || {}).length);
+    const id2 = this.activeScreen() || this.foundHere()?.id;
+    const here = m.screens.find((s) => s.id === id2);
+    const filters = Object.entries(here?.params || {}).slice(0, 4);
+    for (const [name, spec2] of filters) {
+      const what = title(here);
+      if (spec2.type === "enum") {
+        for (const v of (spec2.enum || []).slice(0, 3)) put(`${what}: ${v}`, `show ${v} ${what}`);
+      } else if (spec2.type === "date") put(`${what} this month`, `show ${what} this month`);
+      else if (spec2.type !== "boolean") put(`${what} for a ${words(name)}`, `show ${what} for `, false);
+    }
+    if (!filters.length) {
+      const typed = (this.look().fields || []).filter((f) => f.label && !f.row && !["password", "checkbox", "switch", "file"].includes(f.type));
+      for (const f of typed.slice(0, 3)) put(`Set ${f.label}`, `set ${f.label} to `, false);
+    }
+    if (openDialog()) put("Close this pop-up", "close the popup");
+    if (document.documentElement.scrollHeight > innerHeight + 40) put("Scroll down", "scroll down");
+    group = "Anywhere in this app";
+    for (const x of m.queries.slice(0, 4)) add(title(x), title(x), x.params);
+    for (const x of m.actions.filter((a) => a.risk !== "blocked").slice(0, 4)) add(title(x), title(x), x.params);
+    for (const x of m.tasks.slice(0, 3)) add(title(x), title(x), x.params);
+    for (const x of m.search.slice(0, 3)) put(`Find a ${x.type}`, `find ${x.type} `, false);
+    for (const x of m.screens.filter((s) => s !== here).slice(0, 12)) add(`Open ${title(x)}`, `open ${title(x)}`);
     this.widget?.showHelp(items);
+  }
+  // -- what each person chooses -------------------------------------------------
+  chosen() {
+    try {
+      return JSON.parse(this.recall("settings", true) || "{}") || {};
+    } catch {
+      return {};
+    }
+  }
+  settings() {
+    const mine = this.chosen();
+    const keys = (name, usual) => {
+      const app = this.opts.shortcuts?.[name];
+      return app === false ? false : mine[name] ?? app ?? usual;
+    };
+    return {
+      aloud: mine.aloud ?? this.opts.speak !== false,
+      rate: typeof mine.rate === "number" && mine.rate >= 0.5 && mine.rate <= 2 ? mine.rate : 1.05,
+      panel: keys("panel", "ctrl+k"),
+      talk: keys("talk", "ctrl+shift+space")
+    };
+  }
+  change(patch) {
+    this.keep("settings", JSON.stringify({ ...this.chosen(), ...patch }), true);
+    if (patch.aloud === false) this.voice.stop();
+    this.widget?.setHint(this.hint());
+  }
+  hint() {
+    const { panel, talk } = this.settings();
+    return [panel && `${keyName(panel)} to type`, talk && `${keyName(talk)} to talk`, "Esc to stop"].filter(Boolean).join(" \xB7 ");
+  }
+  async speak(text2) {
+    const { aloud, rate } = this.settings();
+    if (aloud) await this.voice.say(text2, rate);
   }
   /** Tell the dashboard that this reply wasn't what was meant. */
   wrong(ref) {
@@ -2686,7 +2852,7 @@ var AirHailClient = class {
     const wasVoice = this.fromVoice;
     if (this.mode === "always") this.mic.muted = true;
     this.setState("idle", o.ok ? "Done" : "Couldn't do that");
-    if (this.opts.speak !== false && wasVoice) await this.voice.say(o.say);
+    if (wasVoice) await this.speak(o.say);
     this.mic.muted = false;
     if (this.state !== "idle") return;
     if (wasVoice && !this.cancelled && (this.mode === "after-task" || this.mode === "always" && this.opts.followUp)) {
@@ -2711,8 +2877,8 @@ var AirHailClient = class {
   async ask(question2) {
     if (!this.widget) return window.confirm(question2);
     const answer = this.widget.confirm(question2);
-    if (this.fromVoice && this.opts.speak !== false) {
-      await this.voice.say(question2);
+    if (this.fromVoice) {
+      await this.speak(question2);
       if (this.widget.confirming) this.listen(false, "answer");
     }
     return answer;
@@ -2863,7 +3029,7 @@ var AirHailClient = class {
       this.widget?.taskDone(id2, true, r);
       const say = r.say || `${t.title} is ready.`;
       this.widget?.toast(say, r.url ? { url: r.url, filename: r.filename } : void 0);
-      if (this.opts.speak !== false && !this.voice.speaking) this.voice.say(say);
+      if (!this.voice.speaking) this.speak(say);
       this.emit("task-done", { id: id2, ok: true, result: r });
     }).catch((e) => {
       this.widget?.taskDone(id2, false, void 0, String(e?.message || e));

@@ -10,7 +10,20 @@ export interface WidgetHandlers {
     /** True once, the first time this person sees the panel. */
     firstTime: () => boolean;
     history: () => string[];
+    settings: () => Settings;
+    change: (patch: Partial<Settings>) => void;
+    /** Back to the app's own shortcuts. */
+    resetKeys: () => void;
 }
+/** What each person chooses for themselves. A shortcut is "" when they turned it off, and
+ *  false when the app has none, so there is nothing to choose. */
+export interface Settings {
+    aloud: boolean;
+    rate: number;
+    panel: string | false;
+    talk: string | false;
+}
+export declare const keyName: (spec: string) => string;
 export declare class Widget {
     private opts;
     private on;
@@ -37,6 +50,10 @@ export declare class Widget {
     open(): void;
     private greeted;
     private tour;
+    /** True while a new shortcut is being pressed, so the old ones keep quiet. */
+    recording: boolean;
+    setHint(text: string): void;
+    private showSettings;
     close(): void;
     toggle(): void;
     get isOpen(): boolean;
@@ -62,6 +79,7 @@ export declare class Widget {
         label: string;
         text: string;
         run: boolean;
+        group?: string;
     }[]): void;
     private showPast;
     private slot;

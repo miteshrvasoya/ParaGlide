@@ -29,7 +29,7 @@ export declare class Voice {
     constructor(lang?: string | undefined);
     get available(): boolean;
     get speaking(): boolean;
-    say(text: string): Promise<void>;
+    say(text: string, rate?: number): Promise<void>;
     stop(): void;
 }
 /** The browser's own recognizer (Chrome/Edge): no server speech model needed. */

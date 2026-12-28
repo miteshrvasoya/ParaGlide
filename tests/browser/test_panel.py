@@ -65,6 +65,49 @@ def test_help_the_first_tip_and_earlier_commands(open_page, site):
     assert page.evaluate("pg.history()[0]") == "scroll down"
 
 
+def test_the_tour_and_what_can_be_said_on_this_screen(open_page, site):
+    page = open_page("/classic/")
+    page.locator(f"{PANEL} .fab").click(button="right")
+    press(page, "Next")
+    press(page, "Next")
+    assert "3 of 3" in page.locator(f"{PANEL} .tour .q").inner_text()
+    page.evaluate("""() => {
+        pg.screen("returns", { title: "Returns", open: () => {}, isActive: () => true,
+          params: { status: { type: "enum", enum: ["open", "closed"] }, customer: "string" } }); }""")
+    press(page, "What can I say?")
+    assert page.locator(f"{PANEL} .group").all_inner_texts()[0].lower() == "on this screen"
+    items = page.locator(f"{PANEL} .list .item").all_inner_texts()
+    assert items[:3] == ["Returns: open", "Returns: closed", "Returns for a customer"]
+    assert "Open Returns" not in items
+
+
+def test_each_person_chooses_speech_and_shortcuts(open_page, site):
+    page = open_page("/classic/")
+    page.locator(f"{PANEL} .fab").click(button="right")
+    press(page, "Settings")
+    page.locator(f"{PANEL} .aloud").uncheck()
+    page.locator(f"{PANEL} .rate").select_option("1.3")
+    page.locator(f"{PANEL} .key-panel").click()
+    page.keyboard.press("j")                                        # a plain letter is for typing
+    assert "Ctrl or Alt" in page.locator(f"{PANEL} .note").inner_text()
+    page.keyboard.press("Alt+j")
+    assert page.locator(f"{PANEL} .key-panel").inner_text() == "Alt+J"
+    assert "Alt+J to type" in page.locator(f"{PANEL} .hint").inner_text()
+
+    page.reload()                                                   # kept for next time
+    page.wait_for_function("window.pg && pg.state === 'idle'")
+    panel = page.locator(f"{PANEL} .panel")
+    page.keyboard.press("Control+k")
+    assert not panel.is_visible()
+    page.keyboard.press("Alt+j")
+    assert panel.is_visible()
+    press(page, "Settings")
+    assert not page.locator(f"{PANEL} .aloud").is_checked()
+    assert page.locator(f"{PANEL} .rate").input_value() == "1.3"
+    press(page, "Reset shortcuts")
+    assert page.locator(f"{PANEL} .key-panel").inner_text() == "Ctrl+K"
+
+
 def test_search_boxes_that_only_look_secret_are_filled(open_page, site):
     page = open_page("/classic/")
     page.evaluate("""() => document.body.insertAdjacentHTML("beforeend",

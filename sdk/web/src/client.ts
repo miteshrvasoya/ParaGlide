@@ -6,13 +6,13 @@ import { Mic, Voice, browserRecognizer } from "./audio";
 import { discoverScreens, FoundScreen } from "./discover";
 import { closeDialog, fill, noteOptions, press, scroll } from "./act";
 import { applyFilters, learnScreen, merge, paramsOf, pathKey } from "./learn";
-import { busy, byRef, flash, labelOf, saveRefs, settle, visible } from "./dom";
+import { busy, byRef, flash, labelOf, saveRefs, settle, visible, openDialog } from "./dom";
 import { readContext, ScreenContext } from "./read";
 import type {
   ActionOptions, EventName, InitOptions, LearnedScreen, ListenMode, Microphone, Outcome, Params, QueryOptions, ScreenOptions,
   SearchOptions, SearchResult, State, TaskOptions, Values,
 } from "./types";
-import { Widget } from "./ui";
+import { keyName, Settings, Widget } from "./ui";
 
 export const VERSION = "0.2.0";
 
@@ -109,18 +109,12 @@ export class AirHailClient {
     const ui = opts.ui === undefined ? true : opts.ui;
     if (ui) {
       const cfg = typeof ui === "object" ? ui : {};
-      const panel = opts.shortcuts?.panel ?? "ctrl+k";
-      const talk = opts.shortcuts?.talk ?? "ctrl+shift+space";
-      const hint = [panel && `${panel} to type`, talk && `${talk} to talk`, "Esc to stop"]
-        .filter(Boolean).join(" · ").replace(/\bctrl\b/gi, "Ctrl").replace(/\balt\b/gi, "Alt")
-        .replace(/\+([a-z])\b/g, (_, k) => "+" + k.toUpperCase()).replace(/\bshift\b/gi, "Shift")
-        .replace(/\bspace\b/gi, "Space");
       const start = () => {
         if (this.closed) return;
         this.widget = new Widget({
           appName: this.opts.app?.name || document.title || "Voice", position: cfg.position || "bottom-right",
           accent: cfg.accent || "#2563eb", examples: this.opts.examples || [], mode: this.mode,
-          voice: true, shortcutHint: hint, guarded: !!opts.host,
+          voice: true, shortcutHint: this.hint(), guarded: !!opts.host,
           always: !opts.host || opts.listen === "always",
           wake: opts.host || opts.wakeWordFixed ? undefined : this.wakeWords().join(", "),
         }, {
@@ -130,6 +124,9 @@ export class AirHailClient {
           wake: (t) => this.setWakeWords(t.split(",")),
           help: () => this.showHelp(),
           history: () => this.history(),
+          settings: () => this.settings(),
+          change: (patch) => this.change(patch),
+          resetKeys: () => this.change({ panel: undefined, talk: undefined }),
           firstTime: () => {
             if (this.recall("seen", true)) return false;
             return this.keep("seen", "1", true);            // storage blocked: never nag
@@ -483,19 +480,75 @@ export class AirHailClient {
     try { return JSON.parse(this.recall("history") || "[]"); } catch { return []; }
   }
 
-  /** What can be said here, in the panel. */
+  /** What can be said, in the panel: first what fits the screen that is showing. */
   showHelp(): void {
     const m = this.manifest();
     const title = (x: Msg) => String(x.title || x.id);
-    const items: { label: string; text: string; run: boolean }[] = [];
-    const add = (label: string, text: string, list: Msg[] = [], params?: Msg) =>
-      items.push({ label, text, run: !Object.keys(params || {}).length });
-    for (const x of m.queries.slice(0, 4)) add(title(x), title(x), [], x.params);
-    for (const x of m.actions.filter((a: Msg) => a.risk !== "blocked").slice(0, 4)) add(title(x), title(x), [], x.params);
-    for (const x of m.tasks.slice(0, 3)) add(title(x), title(x), [], x.params);
-    for (const x of m.search.slice(0, 3)) items.push({ label: `Find a ${x.type}`, text: `find ${x.type} `, run: false });
-    for (const x of m.screens.slice(0, 12)) add(`Open ${title(x)}`, `open ${title(x)}`);
+    const items: { label: string; text: string; run: boolean; group: string }[] = [];
+    let group = "On this screen";
+    const put = (label: string, text: string, run = true) => items.push({ label, text, run, group });
+    const add = (label: string, text: string, params?: Msg) => put(label, text, !Object.keys(params || {}).length);
+
+    const id = this.activeScreen() || this.foundHere()?.id;
+    const here = m.screens.find((s: Msg) => s.id === id);
+    const filters = Object.entries((here?.params || {}) as Record<string, Msg>).slice(0, 4);
+    for (const [name, spec] of filters) {
+      const what = title(here!);
+      if (spec.type === "enum") {
+        for (const v of (spec.enum || []).slice(0, 3)) put(`${what}: ${v}`, `show ${v} ${what}`);
+      } else if (spec.type === "date") put(`${what} this month`, `show ${what} this month`);
+      else if (spec.type !== "boolean") put(`${what} for a ${words(name)}`, `show ${what} for `, false);
+    }
+    if (!filters.length) {          // nobody described this screen: go by the fields on it
+      const typed = (this.look().fields || []).filter((f) => f.label && !f.row
+        && !["password", "checkbox", "switch", "file"].includes(f.type));
+      for (const f of typed.slice(0, 3)) put(`Set ${f.label}`, `set ${f.label} to `, false);
+    }
+    if (openDialog()) put("Close this pop-up", "close the popup");
+    if (document.documentElement.scrollHeight > innerHeight + 40) put("Scroll down", "scroll down");
+
+    group = "Anywhere in this app";
+    for (const x of m.queries.slice(0, 4)) add(title(x), title(x), x.params);
+    for (const x of m.actions.filter((a: Msg) => a.risk !== "blocked").slice(0, 4)) add(title(x), title(x), x.params);
+    for (const x of m.tasks.slice(0, 3)) add(title(x), title(x), x.params);
+    for (const x of m.search.slice(0, 3)) put(`Find a ${x.type}`, `find ${x.type} `, false);
+    for (const x of m.screens.filter((s: Msg) => s !== here).slice(0, 12)) add(`Open ${title(x)}`, `open ${title(x)}`);
     this.widget?.showHelp(items);
+  }
+
+  // -- what each person chooses -------------------------------------------------
+  private chosen(): Partial<Settings> {
+    try { return JSON.parse(this.recall("settings", true) || "{}") || {}; } catch { return {}; }
+  }
+
+  private settings(): Settings {
+    const mine = this.chosen();
+    const keys = (name: "panel" | "talk", usual: string): string | false => {
+      const app = this.opts.shortcuts?.[name];
+      return app === false ? false : mine[name] ?? app ?? usual;
+    };
+    return {
+      aloud: mine.aloud ?? this.opts.speak !== false,
+      rate: typeof mine.rate === "number" && mine.rate >= 0.5 && mine.rate <= 2 ? mine.rate : 1.05,
+      panel: keys("panel", "ctrl+k"), talk: keys("talk", "ctrl+shift+space"),
+    };
+  }
+
+  private change(patch: Partial<Settings>): void {
+    this.keep("settings", JSON.stringify({ ...this.chosen(), ...patch }), true);
+    if (patch.aloud === false) this.voice.stop();
+    this.widget?.setHint(this.hint());
+  }
+
+  private hint(): string {
+    const { panel, talk } = this.settings();
+    return [panel && `${keyName(panel)} to type`, talk && `${keyName(talk)} to talk`, "Esc to stop"]
+      .filter(Boolean).join(" · ");
+  }
+
+  private async speak(text: string): Promise<void> {
+    const { aloud, rate } = this.settings();
+    if (aloud) await this.voice.say(text, rate);
   }
 
   /** Tell the dashboard that this reply wasn't what was meant. */
@@ -789,7 +842,7 @@ export class AirHailClient {
     const wasVoice = this.fromVoice;
     if (this.mode === "always") this.mic.muted = true;
     this.setState("idle", o.ok ? "Done" : "Couldn't do that");
-    if (this.opts.speak !== false && wasVoice) await this.voice.say(o.say);
+    if (wasVoice) await this.speak(o.say);
     this.mic.muted = false;
     if (this.state !== "idle") return;             // the next command came already
     if (wasVoice && !this.cancelled && (this.mode === "after-task" || this.mode === "always" && this.opts.followUp)) {
@@ -815,8 +868,8 @@ export class AirHailClient {
   private async ask(question: string): Promise<boolean> {
     if (!this.widget) return window.confirm(question);
     const answer = this.widget.confirm(question);
-    if (this.fromVoice && this.opts.speak !== false) {
-      await this.voice.say(question);
+    if (this.fromVoice) {
+      await this.speak(question);
       if (this.widget.confirming) this.listen(false, "answer");
     }
     return answer;
@@ -976,7 +1029,7 @@ export class AirHailClient {
         this.widget?.taskDone(id, true, r);
         const say = r.say || `${t.title} is ready.`;
         this.widget?.toast(say, r.url ? { url: r.url, filename: r.filename } : undefined);
-        if (this.opts.speak !== false && !this.voice.speaking) this.voice.say(say);
+        if (!this.voice.speaking) this.speak(say);
         this.emit("task-done", { id, ok: true, result: r });
       })
       .catch((e) => {
@@ -988,8 +1041,10 @@ export class AirHailClient {
 
   private onKey = (e: KeyboardEvent): void => {
     if (!e.isTrusted) return;                      // our own key presses, not the person's
-    const panel = parseKeys(this.opts.shortcuts?.panel ?? "ctrl+k");
-    const talk = parseKeys(this.opts.shortcuts?.talk ?? "ctrl+shift+space");
+    if (this.widget?.recording) return;            // they are choosing a shortcut
+    const keys = this.settings();
+    const panel = parseKeys(keys.panel);
+    const talk = parseKeys(keys.talk);
     if (panel?.(e)) {
       e.preventDefault();
       this.widget?.inUse ? this.widget.close() : this.widget?.focusInput();

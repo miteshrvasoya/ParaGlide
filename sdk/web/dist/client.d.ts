@@ -98,8 +98,13 @@ export declare class AirHailClient {
     private begin;
     /** What was asked in this tab, newest first. */
     history(): string[];
-    /** What can be said here, in the panel. */
+    /** What can be said, in the panel: first what fits the screen that is showing. */
     showHelp(): void;
+    private chosen;
+    private settings;
+    private change;
+    private hint;
+    private speak;
     /** Tell the dashboard that this reply wasn't what was meant. */
     private wrong;
     private undoLast;
