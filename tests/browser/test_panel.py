@@ -63,3 +63,16 @@ def test_help_the_first_tip_and_earlier_commands(open_page, site):
     page.locator(f"{PANEL} .fab").click(button="right")
     assert page.locator(f"{PANEL} .tour").count() == 0                    # said once
     assert page.evaluate("pg.history()[0]") == "scroll down"
+
+
+def test_search_boxes_that_only_look_secret_are_filled(open_page, site):
+    page = open_page("/classic/")
+    page.evaluate("""() => document.body.insertAdjacentHTML("beforeend",
+        '<label>Mobile search <input id="m" autocomplete="new-password"></label>'
+        + '<label>Pin Code <input id="p"></label><label>Login PIN <input id="s"></label>'
+        + '<label>Key <input id="k" type="password"></label>')""")
+    command(page, site[0], "fill the order in",
+            step(fill("Mobile search", "9000000000"), fill("Pin Code", "380001"), done=True))
+    assert (page.input_value("#m"), page.input_value("#p")) == ("9000000000", "380001")
+    screen = site[0].seen[-1]
+    assert screen.count("secret: the person must type it") == 2

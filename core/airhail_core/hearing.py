@@ -114,9 +114,18 @@ def names_of(manifest: dict) -> list[str]:
 UNITS = re.compile(r"(\d)\s+(mg|mcg|ml|gm|kg|iu|g)\b", re.IGNORECASE)
 
 
+# A phone number read out digit by digit can come back as "9.0.33.07.14.26". Four dots or more:
+# dates, amounts and versions have fewer.
+DOTTED = re.compile(r"(?<![\d.])\d+(?:\.\d+){4,}(?!\.?\d)")
+
+
 def tidy(text: str) -> str:
-    """How people write what was said: "500 mg" is "500mg" in a medicine's name."""
-    return UNITS.sub(r"\1\2", text or "")
+    """How people write what was said: "500 mg" is "500mg" in a medicine's name, and a long number
+    has no dots in it."""
+    def number(m: re.Match) -> str:
+        digits = m[0].replace(".", "")
+        return digits if len(digits) >= 8 else m[0]
+    return DOTTED.sub(number, UNITS.sub(r"\1\2", text or ""))
 
 
 def unknown_values(text: str, manifest: dict, names: list[str], today: date | None = None) -> list[str]:

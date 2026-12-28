@@ -1,7 +1,7 @@
 /** Small helpers for looking at a page: visibility, labels, secrets and element refs.
  *  They work inside open shadow roots and same-origin frames too. */
 
-const SECRET = /pass(word|code|phrase)|\bpin\b|\botp\b|cvv|cvc|card ?number|secret|api ?key|token/i;
+const SECRET = /pass(word|code|phrase)|\bpin\b(?! ?code)|\botp\b|cvv|cvc|card ?number|secret|api ?key|token/i;
 const CONTROLS = "input, select, textarea, button, [role=combobox], [role=textbox], [role=listbox]";
 
 export const WIDGET_ATTR = "data-airhail-widget";
@@ -173,7 +173,9 @@ export function isSecretName(name: string): boolean {
 export function isSecret(el: Element, label = labelOf(el)): boolean {
   const he = el as HTMLInputElement;
   const auto = he.getAttribute("autocomplete") || "";
-  return he.type === "password" || /cc-|password|one-time-code/.test(auto)
+  // Not "new-password": many sites put it on ordinary search boxes, only to stop the browser's own
+  // suggestions. A real password box is type=password, or says so in its label or name.
+  return he.type === "password" || /cc-|current-password|one-time-code/.test(auto)
     || !["none", "", undefined].includes((styleOf(he) as any).webkitTextSecurity)
     || [label, he.name, he.id, he.placeholder].some((t) => typeof t === "string" && SECRET.test(t));
 }

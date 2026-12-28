@@ -12,7 +12,7 @@ RISKY_WORDS = re.compile(
 )
 
 # Fields an agent must never fill in, whatever it is asked.
-SECRET_FIELD = re.compile(r"pass(word|code|phrase)|\bpin\b|\botp\b|cvv|cvc|card ?number|cc-|"
+SECRET_FIELD = re.compile(r"pass(word|code|phrase)|\bpin\b(?! ?code)|\botp\b|cvv|cvc|card ?number|cc-|"
                           r"secret|api ?key|token", re.I)
 
 
