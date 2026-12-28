@@ -49,7 +49,7 @@ Messages are JSON text frames. Audio is sent as binary frames: 16 kHz mono PCM16
 | `thinking` | | planning has started |
 | `call` | `id`, `tool`, `args`, `confirm`, `names?` | run this in the app, then reply with `result`. `names` is for the question to the user: `{"bookId": "Why Stars Hum"}` |
 | `say` | `text` | progress while working |
-| `done` | `ok`, `say`, `path` (`fast` / `model` / `none`), `timing` | the command finished |
+| `done` | `ok`, `say`, `path` (`fast` / `model` / `memory` / `none`), `timing` | the command finished |
 | `error` | `message`, `code?` (`speech_busy`, `speech_failed`, ...) | a protocol or server error |
 
 ## Manifest

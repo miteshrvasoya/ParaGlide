@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { FailureList } from "@/components/FailureList";
+import { Unmet } from "@/components/Unmet";
 import { Bars, Card, Empty, Ranges, Tile } from "@/components/ui";
 import { useSummary } from "@/components/data";
 import { number, percent } from "@/lib/format";
@@ -43,6 +44,8 @@ export default function Failures() {
             : <Bars tone="bad" rows={worst.map((u) => ({ name: thing(u), count: u.failed, note: `${number(u.failed)} of ${number(u.count)} commands failed` }))} />}
         </Card>
       </div>
+
+      <Unmet />
 
       <Card title="Latest failures">
         {d ? <FailureList d={d} /> : <Empty>Loading…</Empty>}

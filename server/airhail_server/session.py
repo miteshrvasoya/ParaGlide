@@ -47,7 +47,7 @@ from datetime import date
 
 from fastapi import WebSocket, WebSocketDisconnect
 
-from airhail_core import protocol
+from airhail_core import intents, phrases, protocol
 from airhail_core.hearing import common_words, fix_names, names_of, tidy, unknown_values
 from airhail_core import words as lang
 from airhail_core.planner import Outcome, Planner
@@ -59,6 +59,7 @@ from .config import Settings
 from .limits import Bucket, Limits
 from .memory import Memory, MemoryStore
 from .metrics import Stats
+from .phrases import Phrases
 from .speech import Utterance, vocabulary_hint
 
 YES = {"yes", "yeah", "yep", "yup", "sure", "ok", "okay", "do", "go", "confirm", "correct",
@@ -120,7 +121,10 @@ class Session:
     def __init__(self, ws: WebSocket, planner: Planner, transcriber=None, log=print,
                  memories: MemoryStore | None = None, key: str = "",
                  settings: Settings | None = None, limits: Limits | None = None,
-                 stats: Stats | None = None, registry=None, model=None):
+                 stats: Stats | None = None, registry=None, model=None,
+                 phrases: Phrases | None = None):
+        self.phrases = phrases                     # what worked before, to skip the model
+        self.learnt: dict = {}                     # reply ref -> the phrase to forget if it was wrong
         self.model = model                         # what was learned about sites, for personal accounts
         self.targets: dict = {}                    # (tool, id) -> where a learned screen or button is
         self.locatable: dict = {}
@@ -380,6 +384,8 @@ class Session:
         elif kind == "wrong":
             if isinstance(data.get("ref"), (int, float)):
                 self.stats.mark_wrong(self.key, self.who, float(data["ref"]))
+                if where := self.learnt.pop(float(data["ref"]), None):
+                    self.phrases.forget(self.key, self.who, *where)
         elif kind == "context":
             self.context = protocol.normalize_context(data.get("context"))
         elif kind == "audio_start":
@@ -682,6 +688,31 @@ class Session:
         steps = self.planner.steps(run.text, self.manifest, context, today=self.today,
                                    history=list(self.memory.history),
                                    should_stop=run.stop.is_set)
+        return await self.carry_out(run, steps)
+
+    def phrase_of(self, text: str, context: dict) -> tuple[str, str]:
+        return str(context.get("screen") or context.get("title") or ""), phrases.normalize(text)
+
+    async def plan_or_recall(self, run: Run, context: dict) -> tuple[Outcome, tuple | None]:
+        """The outcome, and the remembered phrase behind it, if any."""
+        if self.phrases is None or intents.match(run.text, self.manifest, self.today or date.today()):
+            return await self.plan(run, context), None
+        where = self.phrase_of(run.text, context)
+        loop = asyncio.get_running_loop()
+        known = await loop.run_in_executor(None, self.phrases.find, self.key, self.who, *where)
+        if known:
+            out = await self.carry_out(run, self.planner.recall(known, self.manifest, context))
+            if not out.ok:
+                await loop.run_in_executor(None, self.phrases.forget, self.key, self.who, *where)
+            if out.reason != "forgotten":
+                return out, where
+        out = await self.plan(run, context)
+        if out.ok and out.repeat and not out.reason:
+            await loop.run_in_executor(None, self.phrases.remember, self.key, self.who, *where, out.repeat)
+            return out, where
+        return out, None
+
+    async def carry_out(self, run: Run, steps) -> Outcome:
         answer, error = None, None
         while True:
             try:
@@ -706,7 +737,7 @@ class Session:
     async def run_command(self, run: Run, context: dict, stt_ms: int | None) -> None:
         t0 = time.perf_counter()
         try:
-            out = await self.plan(run, context)
+            out, remembered = await self.plan_or_recall(run, context)
             if self.gone and self.memory.session is None and not out.ok:
                 self.count(False, "page_closed", path=out.path, voice=run.voice, kind=run.kind,
                            target=run.target)
@@ -719,8 +750,12 @@ class Session:
                 "unanswered" if run.unanswered else out.reason
             ref = self.count(out.ok, reason, path=out.path, voice=run.voice, kind=run.kind,
                        target=run.target, text=run.text,
+                       tokens=(timing.get("tokens_in", 0), timing.get("tokens_out", 0)),
+                       model=timing.get("model", ""),
                        ms=max(0, round(timing["server_ms"] - run.waited * 1000)) + (stt_ms or 0))
             self.memory.add(run.text, out.say)
+            if ref and remembered:
+                self.learnt = {ref: remembered}
             said = f": {run.text!r} -> {out.say!r}" if self.settings.log_speech else ""
             self.log(f"[{self.id}] {out.path}, {'ok' if out.ok else 'not done'}, "
                      f"{out.calls} call(s), {timing['server_ms']} ms"

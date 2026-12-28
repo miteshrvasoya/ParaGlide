@@ -41,6 +41,19 @@ def parse_secrets(spec: str) -> dict[str, str]:
     return {key.strip(): secret.strip() for key, _, secret in pairs}
 
 
+def parse_prices(spec: str) -> dict:
+    """"gemini-x=0.1:0.4, *=1:2" -> {model: (price of a million tokens sent, and received)}."""
+    out = {}
+    for item in filter(None, (x.strip() for x in spec.split(","))):
+        model, _, price = item.rpartition("=")
+        try:
+            sent, received = (float(x) for x in price.split(":"))
+        except ValueError:
+            raise ValueError(f"AIRHAIL_PRICES: write model=in:out, not {item!r}") from None
+        out[model.strip() or "*"] = (sent, received)
+    return out
+
+
 @dataclass
 class Settings:
     host: str = "127.0.0.1"
@@ -69,6 +82,9 @@ class Settings:
     personal: set = field(default_factory=set)      # keys of customers who use the extension themselves
     stats_days: float = 90              # how long its numbers are kept; 0 = keep none
     stats_text: bool = False            # also keep the words of commands that failed
+    keep_unmet: set = field(default_factory=set)    # apps whose admin keeps the words of requests nothing could do
+    phrases: bool = True                # a phrase that worked runs without the model next time
+    prices: dict = field(default_factory=dict)      # model -> (per million tokens in, out); "*": any other
     stt_provider: str = "local"         # or "gemini": recordings go to Google
     stt_model: str = "base"
     stt_language: str | None = "en"
@@ -95,6 +111,8 @@ class Settings:
         s.stats_days = float(os.environ.get("AIRHAIL_STATS_DAYS") or s.stats_days)
         s.max_message_kb = int(os.environ.get("AIRHAIL_MAX_MESSAGE_KB") or s.max_message_kb)
         s.stats_text = os.environ.get("AIRHAIL_STATS_TEXT", "") == "1"
+        s.phrases = os.environ.get("AIRHAIL_PHRASES", "1") != "0"
+        s.prices = parse_prices(os.environ.get("AIRHAIL_PRICES", ""))
         s.commands_per_minute = float(os.environ.get("AIRHAIL_COMMANDS_PER_MINUTE")
                                       or s.commands_per_minute)
         s.stt_provider = os.environ.get("AIRHAIL_STT", "").strip().lower() or "local"

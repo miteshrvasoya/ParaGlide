@@ -25,6 +25,7 @@ from .modelstore import ModelStore
 from .limits import Limits
 from .memory import MemoryStore
 from .metrics import Stats
+from .phrases import Phrases
 from .session import Session
 
 
@@ -164,6 +165,8 @@ def create_app(settings: Settings | None = None, llm=..., transcriber=..., log=p
     database = app.state.database = Database(settings.database_url, settings.database_schema)
     stats = app.state.stats = stats or Stats(database, settings.stats_days, settings.stats_text, log)
     store = app.state.store = KeyStore(settings, database)
+    stats.words = settings.keep_unmet
+    memory_of_phrases = Phrases(database, log) if settings.phrases else None
     add_dashboard(app, settings, stats, store)
     model = app.state.model = ModelStore(database)
     add_portal(app, settings, stats, store, model)
@@ -192,7 +195,7 @@ def create_app(settings: Settings | None = None, llm=..., transcriber=..., log=p
             await ws.close(code=4403, reason="voice is switched off for this app")
             return
         await Session(ws, planner, transcriber, log, memories, key, settings, limits,
-                      stats, registry=store, model=model).serve()
+                      stats, registry=store, model=model, phrases=memory_of_phrases).serve()
 
     if settings.demo:
         demo = ROOT / "examples" / "business-app"

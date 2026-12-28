@@ -496,3 +496,13 @@ menu areas instead, and looks up the rest when it needs to, which takes a little
 * Add `keywords` for local terms. For example, in a pharmacy: `"medicine"`, `"drug"`, `"batch"`.
 * Make `say` answers short and speakable: amounts and counts, not tables.
 * Keep handlers fast. Anything that takes more than a couple of seconds should be a task.
+
+## Phrase memory and model cost
+
+A phrase that the language model worked out runs without it the next time, for the same person
+on the same screen. This covers only opening screens and reading data, without names or dates.
+Pressing "That was wrong" forgets it. The words themselves are not stored. `AIRHAIL_PHRASES=0`
+switches this off.
+
+The team dashboard (`/admin`) shows tokens used by each app. To see cost, give your model's price
+for a million tokens sent and received: `AIRHAIL_PRICES="your-model=in:out"`, or `*=in:out` for any.

@@ -2869,7 +2869,7 @@ registerProcessor("pg-capture", PgCapture);
     }
     async finish(o) {
       const t = o.timing || {};
-      const meta = o.path === "fast" ? `instant \xB7 ${Math.round(t.server_ms ?? t.total_ms ?? 0)} ms` : o.path === "model" ? `${((t.server_ms ?? 0) / 1e3).toFixed(1)} s` : void 0;
+      const meta = o.path === "fast" ? `instant \xB7 ${Math.round(t.server_ms ?? t.total_ms ?? 0)} ms` : o.path === "memory" ? `remembered \xB7 ${Math.round(t.server_ms ?? t.total_ms ?? 0)} ms` : o.path === "model" ? `${((t.server_ms ?? 0) / 1e3).toFixed(1)} s` : void 0;
       const undo = this.undoer.finish();
       const ref = o.ref;
       this.widget?.addReply(o.say, o.ok, meta, {

@@ -19,6 +19,7 @@ from typing import Callable
 from .db import Database
 
 DAY = 86400
+UNMET = ("unable", "not_understood")    # asked for something nothing could do
 TEXT_DAYS = 14                      # what was said is deleted sooner than the numbers
 RANGES = (1, 7, 30, 90)
 
@@ -56,6 +57,7 @@ class Stats:
                  clock: Callable[[], float] = time.time, sample: bool = False):
         self.days, self.text, self.log, self.clock, self.sample = days, text, log, clock, sample
         self.db = database
+        self.words: set[str] = set()        # apps that keep the words of unmet requests
         self._opened = False
         self._salt = b""
         self._cleaned = 0.0
@@ -71,7 +73,8 @@ class Stats:
     # -- writing ------------------------------------------------------------------
     def record(self, app: str, who: str, ok: bool, reason: str = "", *, path: str = "none",
                voice: bool = False, ms: int | None = None, kind: str = "", target: str = "",
-               text: str | None = None, at: float | None = None) -> float | None:
+               text: str | None = None, at: float | None = None,
+               tokens: tuple[int, int] = (0, 0), model: str = "") -> float | None:
         """Returns what `mark_wrong` needs to point at this command."""
         if not self.on:
             return
@@ -85,8 +88,9 @@ class Stats:
             if len(self._refused) > 1000:
                 self._refused.popitem(last=False)
         result = "unheard" if reason == "unheard" else result_of(ok, reason)
-        said = text[:300] if text and self.text and result == "failed" else None
-        row = (now, app, result, reason, path, int(voice), ms, who, kind, target[:80], said)
+        keep = self.text and result == "failed" or app in self.words and reason in UNMET
+        said = text[:300] if text and keep else None
+        row = (now, app, result, reason, path, int(voice), ms, who, kind, target[:80], said, *tokens, model[:80])
         self._thread.submit(self._write, row)
         return now
 
@@ -109,8 +113,9 @@ class Stats:
             self._open()
             who = hmac.new(self._salt, row[7].encode(), hashlib.sha256).hexdigest()[:16]
             with self.db.tx() as db:
-                db.execute("INSERT INTO commands (at, app, result, reason, path, voice, ms, who, kind, target, text) "
-                           "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)", (*row[:7], who, *row[8:]))
+                db.execute("INSERT INTO commands (at, app, result, reason, path, voice, ms, who, kind, target, text, "
+                           "tokens_in, tokens_out, model) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                           (*row[:7], who, *row[8:]))
             if self.clock() - self._cleaned > 3600:
                 self._clean()
         except Exception as e:
@@ -132,8 +137,11 @@ class Stats:
         with self.db.tx() as db:
             db.execute("DELETE FROM commands WHERE at < %s", (now - self.days * DAY,))
             # Turning the setting off also deletes what was kept.
-            db.execute("UPDATE commands SET text = NULL WHERE text IS NOT NULL AND at < %s",
-                       (now - TEXT_DAYS * DAY if self.text else now + DAY,))
+            db.execute("UPDATE commands SET text = NULL WHERE text IS NOT NULL AND at < %s", (now - TEXT_DAYS * DAY,))
+            if not self.text:           # only what an app's own admin asked to keep stays
+                db.execute("UPDATE commands SET text = NULL WHERE text IS NOT NULL AND NOT (reason IN ('unable','not_understood') "
+                           "AND app IN (SELECT k.key FROM api_keys k JOIN apps a ON a.id = k.app_id "
+                           "JOIN organisations o ON o.id = a.org_id WHERE o.keep_unmet))")
 
     def close(self) -> None:
         self._thread.shutdown()             # waits for what is still being written
@@ -159,6 +167,38 @@ class Stats:
         with self.db.tx("app:" + app) as db:
             return db.execute("SELECT count(*) FROM commands WHERE app = %s AND at >= %s AND result != 'unheard'",
                               (app, start)).fetchone()[0]
+
+    def unmet(self, app: str, days: int = 30) -> list[dict]:
+        """What people asked that nothing could do, most asked first. Only what was kept."""
+        def read():
+            self._open()
+            since = self.clock() - min(days, TEXT_DAYS) * DAY
+            with self.db.tx("app:" + app) as db:
+                return db.execute("SELECT min(text), count(*), max(at) FROM commands WHERE app = %s AND at >= %s "
+                                  "AND text IS NOT NULL AND reason IN ('unable','not_understood') "
+                                  "GROUP BY lower(rtrim(trim(text), '.?!')) ORDER BY count(*) DESC, max(at) DESC LIMIT 30",
+                                  (app, since)).fetchall()
+        return [{"text": r[0], "count": r[1], "last": r[2]} for r in self._thread.submit(read).result()]
+
+    def spend(self, app: str, days: int, prices: dict) -> dict:
+        """For the operator only: what the language model was used for. Speech-to-text isn't in it."""
+        def read():
+            self._open()
+            with self.db.tx("app:" + app) as db:
+                return db.execute("SELECT model, count(*) AS n, count(*) FILTER (WHERE tokens_in > 0) AS used, "
+                                  "coalesce(sum(tokens_in),0) AS sent, coalesce(sum(tokens_out),0) AS got, "
+                                  "count(*) FILTER (WHERE path = 'memory') AS remembered FROM commands "
+                                  "WHERE app = %s AND at >= %s AND result != 'unheard' GROUP BY model",
+                                  (app, self.clock() - days * DAY)).fetchall()
+        rows = self._thread.submit(read).result()
+        commands = sum(r[1] for r in rows)
+        used = [r for r in rows if r[2]]
+        priced = [(r, prices.get(r[0]) or prices.get("*")) for r in used]
+        cost = sum(r[3] * p[0] + r[4] * p[1] for r, p in priced) / 1e6 if used and all(p for _, p in priced) else None
+        return {"commands": commands, "model_commands": sum(r[2] for r in used),
+                "remembered": sum(r[5] for r in rows), "tokens_in": sum(int(r[3]) for r in rows),
+                "tokens_out": sum(int(r[4]) for r in rows), "models": sorted(r[0] for r in used),
+                "cost": cost, "per_command": cost / commands if cost is not None and commands else None}
 
     def summary(self, app: str, days: int = 7, tz_minutes: int = 0) -> dict:
         """Everything the dashboard shows about one app. tz_minutes: the viewer's offset from UTC."""

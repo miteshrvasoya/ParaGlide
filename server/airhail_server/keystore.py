@@ -28,7 +28,7 @@ MAX_APPS = 500
 # One row per key, put together from the account, the organisation, the app and the key.
 APPS = """
 SELECT k.key, a.name, a.allowed_origins AS origins, k.secret, c.password_hash AS admin_hash,
-       (a.disabled_at IS NOT NULL) AS disabled, o.paused, o.monthly_limit, coalesce(c.email, '') AS email,
+       (a.disabled_at IS NOT NULL) AS disabled, o.paused, o.keep_unmet, o.monthly_limit, coalesce(c.email, '') AS email,
        c.name AS owner, o.plan, o.kind, extract(epoch FROM a.created_at)::float8 AS created,
        extract(epoch FROM a.changed_at)::float8 AS changed, a.id AS app_id, o.id AS org_id, c.id AS account_id
 FROM api_keys k
@@ -144,12 +144,15 @@ class KeyStore:
             table.pop(key, None)
         s.paused.discard(key)
         s.personal.discard(key)
+        s.keep_unmet.discard(key)
         if r["disabled"]:
             return
         if r["kind"] == "personal":
             s.personal.add(key)
         if r["paused"]:
             s.paused.add(key)
+        if r["keep_unmet"]:
+            s.keep_unmet.add(key)
         if r["monthly_limit"]:
             s.monthly_limits[key] = r["monthly_limit"]
         s.keys[key] = list(r["origins"])
@@ -163,6 +166,7 @@ class KeyStore:
             table.pop(key, None)
         self.settings.paused.discard(key)
         self.settings.personal.discard(key)
+        self.settings.keep_unmet.discard(key)
 
     def _log(self, db, action: str, key: str, note: str = "") -> None:
         db.execute("INSERT INTO audit_log (app_key, action, note) VALUES (%s,%s,%s)", (key, action, note[:200]))
@@ -279,6 +283,19 @@ class KeyStore:
                 db.execute("UPDATE organisations SET paused=%s WHERE id=%s", (bool(paused), r["org_id"]))
                 db.execute("UPDATE apps SET changed_at=now() WHERE id=%s", (r["app_id"],))
                 self._log(db, "voice paused" if paused else "voice resumed", key, f"by {by}")
+        self._change(key, change)
+        return self.get(key)
+
+    def set_keep_unmet(self, key: str, keep: bool, by: str = "customer") -> dict:
+        """Whether the words of requests nothing could do are kept, for the report. Switching it
+        off deletes what was kept."""
+        def change(db, r):
+            if bool(r["keep_unmet"]) != keep:
+                db.execute("UPDATE organisations SET keep_unmet=%s WHERE id=%s", (bool(keep), r["org_id"]))
+                if not keep:
+                    db.execute("UPDATE commands SET text = NULL WHERE app=%s AND reason IN ('unable','not_understood')",
+                               (key,))
+                self._log(db, "keeping unmet requests" if keep else "unmet requests deleted", key, f"by {by}")
         self._change(key, change)
         return self.get(key)
 

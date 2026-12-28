@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Callable, Generator
 
-from . import intents, protocol, retrieval, safety
+from . import intents, phrases, protocol, retrieval, safety
 from .names import Names
 
 PLANNER_SCHEMA = {
@@ -51,6 +51,7 @@ class Outcome:
     calls: int = 0
     timing: dict = field(default_factory=dict)
     reason: str = ""                # why it didn't simply work, in one word, for statistics
+    repeat: list | None = None      # calls that would do the same next time, without the model
 
 
 def _why(result: dict) -> str:
@@ -537,6 +538,34 @@ class Planner:
         out.timing["match_ms"] = round(t_match * 1000, 2)
         return out
 
+    def recall(self, calls: list[dict], manifest: dict, context: dict
+               ) -> Generator[Step, Any, Outcome]:
+        """Run what the model planned for the same words before. It is checked again: the app may
+        have changed, and then `ok` is False with reason "forgotten" and nothing has been done."""
+        t0 = time.perf_counter()
+        for c in calls:
+            if c["tool"] not in phrases.KINDS or blocked(manifest, context, c["tool"], c["args"]) \
+                    or protocol.validate_call(manifest, context, c["tool"], c["args"]):
+                return Outcome(False, "", "memory", reason="forgotten")
+        said, done = [], 0
+        for c in calls:
+            r = yield Step("call", c["tool"], c["args"])
+            done += 1
+            if not r.get("ok"):
+                return Outcome(False, f"I couldn't do that: {r.get('error')}", "memory", done, reason=_why(r))
+            kind, field_ = phrases.KINDS[c["tool"]]
+            item = protocol.find(manifest, kind, c["args"][field_]) or {}
+            if c["tool"] == "query":
+                if not _speakable(r.get("data")):
+                    return Outcome(False, "I couldn't read the answer. Please ask again.", "memory", done,
+                                   reason="app_error")
+                said.append(answer_from(r.get("data"), item))
+            else:
+                said.append(f"Opening {item.get('title') or 'it'}.")
+        out = Outcome(True, " ".join(said), "memory", done)
+        out.timing = {"total_ms": round((time.perf_counter() - t0) * 1000, 1)}
+        return out
+
     # -- instant path ----------------------------------------------------------
     def _run_fast(self, m: intents.Match) -> Generator[Step, Any, Outcome]:
         c = m.calls[0]
@@ -599,7 +628,7 @@ class Planner:
         total_calls = 0
         doubted = False
         names = Names()
-        timing = {"model_s": 0.0, "model_rounds": 0}
+        timing = {"model_s": 0.0, "model_rounds": 0, "tokens_in": 0, "tokens_out": 0, "model": ""}
         bad = 0
         say = ""
         stuck = False                   # the last thing it tried didn't work
@@ -616,6 +645,10 @@ class Planner:
                                timing, "model_down")
             timing["model_s"] = round(timing["model_s"] + time.perf_counter() - t, 2)
             timing["model_rounds"] += 1
+            usage = getattr(reply, "usage", None) or {}
+            timing["tokens_in"] += int(usage.get("prompt_tokens") or 0)
+            timing["tokens_out"] += int(usage.get("completion_tokens") or 0)
+            timing["model"] = getattr(reply, "model", "") or timing["model"]
             try:
                 plan = parse_reply(reply)
             except ParseError as e:
@@ -690,6 +723,10 @@ class Planner:
                     break
                 if tool == "task":
                     stop_after = True
+            # One reply planned it all, and every call worked: the same words may do it again.
+            repeat = None
+            if timing["model_rounds"] == 1 and plan["done"] and all(x["ok"] for x in results):
+                repeat = phrases.keepable(text, manifest, results, today)
             if stop_after and plan["done"]:
                 return Outcome(True, say or "Started. I'll let you know when it's ready.",
                                "model", total_calls, timing)
@@ -700,10 +737,10 @@ class Planner:
             if plan["done"] and not unseen and all(x["ok"] for x in results) and \
                     not any(x["tool"] in ("search", "query", retrieval.TOOL) for x in results):
                 return Outcome(True, say or "Done.", "model", total_calls,
-                               timing)
+                               timing, repeat=repeat)
             # The queries answered it and nothing is left to do: say so, one model call saved.
             if plan["done"] and not unseen and (said := direct_answer(manifest, results)):
-                return Outcome(True, said, "model", total_calls, timing)
+                return Outcome(True, said, "model", total_calls, timing, repeat=repeat)
             messages.append({"role": "user", "content":
                              "Results:\n" + _trim(results, SCREEN_CHARS if any(
                                  x["tool"] == retrieval.TOOL for x in results) else RESULT_CHARS)

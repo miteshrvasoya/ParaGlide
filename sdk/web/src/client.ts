@@ -829,6 +829,7 @@ export class AirHailClient {
   private async finish(o: Outcome): Promise<void> {
     const t = o.timing || {};
     const meta = o.path === "fast" ? `instant · ${Math.round(t.server_ms ?? t.total_ms ?? 0)} ms`
+      : o.path === "memory" ? `remembered · ${Math.round(t.server_ms ?? t.total_ms ?? 0)} ms`
       : o.path === "model" ? `${((t.server_ms ?? 0) / 1000).toFixed(1)} s` : undefined;
     const undo = this.undoer.finish();
     const ref = (o as Msg).ref;

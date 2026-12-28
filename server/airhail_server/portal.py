@@ -65,6 +65,10 @@ class Voice(BaseModel):
     on: bool
 
 
+class KeepUnmet(BaseModel):
+    keep: bool
+
+
 class NewPassword(Confirm):
     new_password: str = Field(max_length=200)
 
@@ -253,7 +257,8 @@ def add_portal(app: FastAPI, settings: Settings, stats: Stats, store: KeyStore |
             "checks": checks(key, base), "changes": store.audit(30, key) if a else [],
             "commands_per_minute": settings.commands_per_minute,
             "connections_per_user": settings.connections_per_user,
-            "keeps": {"on": stats.on, "days": stats.days, "text": stats.text, "text_days": TEXT_DAYS},
+            "keeps": {"on": stats.on, "days": stats.days, "text": stats.text, "text_days": TEXT_DAYS,
+                      "unmet": key in settings.keep_unmet},
         }, headers=HEADERS)
 
     @app.get("/portal/api/summary", include_in_schema=False)
@@ -304,6 +309,21 @@ def add_portal(app: FastAPI, settings: Settings, stats: Stats, store: KeyStore |
         same_site(request)
         key, _ = business(request)
         return JSONResponse(store.set_paused(key, not body.on), headers=HEADERS)
+
+    @app.get("/portal/api/unmet", include_in_schema=False)
+    def unmet(request: Request):
+        key = who(request)
+        if kind_of(key) != "business":
+            raise HTTPException(403, "That report is for business accounts.")
+        on = key in settings.keep_unmet
+        return JSONResponse({"on": on, "days": TEXT_DAYS, "rows": stats.unmet(key) if on and stats.on else []},
+                            headers=HEADERS)
+
+    @app.post("/portal/api/unmet", include_in_schema=False)
+    def keep_unmet(body: KeepUnmet, request: Request):
+        same_site(request)
+        key, _ = business(request)
+        return JSONResponse(store.set_keep_unmet(key, body.keep), headers=HEADERS)
 
     @app.post("/portal/api/password", include_in_schema=False)
     def password(body: NewPassword, request: Request):

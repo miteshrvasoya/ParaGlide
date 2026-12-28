@@ -22,6 +22,7 @@ export const KINDS: Record<string, string> = {
 };
 export const PATHS: Record<string, [string, string]> = {
   fast: ["Instant", "matched without a language model"],
+  memory: ["Remembered", "worked before, run without the model"],
   model: ["Language model", "worked out by the model"],
 };
 export const thing = (x: { kind: string; target: string }) => x.target ? x.target

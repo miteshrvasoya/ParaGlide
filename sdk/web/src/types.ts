@@ -216,7 +216,7 @@ export interface HostResult {
 export interface Outcome {
   ok: boolean;
   say: string;
-  path?: "fast" | "model" | "none";
+  path?: "fast" | "model" | "memory" | "none";
   timing?: Record<string, number>;
 }
 

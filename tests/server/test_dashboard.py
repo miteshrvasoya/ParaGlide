@@ -55,6 +55,71 @@ ORDER = {"say": "Creating.", "done": True, "calls": [{"tool": "action", "args": 
     "name": "createPurchaseOrder", "params": {"supplier": "Apex", "product": "Pens", "quantity": 5}}}]}
 
 
+# -- stage B: phrase memory, unmet requests and cost ---------------------------------
+NAVIGATE = {"say": "Opening.", "done": True, "calls": [
+    {"tool": "navigate", "args": {"screen": "purchaseInvoices", "params": {}}}]}
+PHRASE = "take me where the supplier bills live"
+
+
+def test_a_phrase_the_model_worked_out_runs_without_it_next_time():
+    llm = FakeLLM([NAVIGATE, NAVIGATE])
+    with server(llm) as c:
+        with connect(c) as ws:
+            hello(ws)
+            assert command(ws, PHRASE, {})["path"] == "model"
+            again = command(ws, PHRASE, {})
+            assert (again["path"], again["ok"]) == ("memory", True) and len(llm.seen) == 1
+            ws.send_json({"type": "wrong", "ref": again["ref"]})          # forgotten if it was wrong
+            assert command(ws, PHRASE, {})["path"] == "model" and len(llm.seen) == 2
+        assert "supplier bills" not in c.app.state.database.dump()        # the words are never kept
+
+
+def test_what_changes_data_or_names_someone_is_never_remembered():
+    named = {"say": "Looking.", "done": True, "calls": [
+        {"tool": "navigate", "args": {"screen": "purchaseInvoices", "params": {"supplier": "Apex"}}}]}
+    llm = FakeLLM([ORDER, ORDER, named, named])
+    with server(llm) as c:
+        with connect(c) as ws:
+            hello(ws)
+            for text in ("please restock the pens", "please restock the pens",
+                         "dig up what Apex sent us", "dig up what Apex sent us"):
+                assert command(ws, text, {})["path"] == "model"
+
+
+def test_unmet_requests_are_kept_only_when_the_account_asks(tmp_path):
+    from test_customer import customer
+    llm = FakeLLM([{"say": "I can't.", "calls": [], "done": True, "unable": True}] * 3)
+    s = Settings(stt=False, llm=False, demo=False, free_limit=0)
+    with TestClient(create_app(s, llm=llm, log=lambda m: None)) as c:
+        made = c.app.state.store.create("Shop", ["http://localhost"], False, password="a long password 1")
+        key = made["key"]
+        assert sign_in(c, key, "a long password 1").status_code == 200
+        ask = lambda: c.app.state.stats.record(key, "a", True, "unable", text="Make me a sandwich.")
+        ask()
+        assert c.get("/portal/api/unmet").json() == {"on": False, "days": 14, "rows": []}
+        assert c.post("/portal/api/unmet", json={"keep": True}).status_code == 200
+        ask()
+        ask()
+        rows = c.get("/portal/api/unmet").json()["rows"]
+        assert [(r["text"], r["count"]) for r in rows] == [("Make me a sandwich.", 2)]
+        c.app.state.stats._cleaned = 0
+        ask()                                                             # the hourly tidying keeps them
+        assert c.get("/portal/api/unmet").json()["rows"][0]["count"] == 3
+        c.post("/portal/api/unmet", json={"keep": False})
+        assert "sandwich" not in c.app.state.database.dump()
+
+
+def test_the_model_cost_of_each_command_is_counted():
+    stats = Stats(Database())
+    stats.record(KEY, "a", True, path="model", tokens=(1000, 200), model="m1")
+    stats.record(KEY, "a", True, path="memory")
+    with server(stats=stats):
+        free = stats.spend(KEY, 7, {})
+        paid = stats.spend(KEY, 7, {"*": (1.0, 5.0)})
+    assert (free["tokens_in"], free["tokens_out"], free["remembered"], free["cost"]) == (1000, 200, 1, None)
+    assert paid["cost"] == pytest.approx(0.002) and paid["per_command"] == pytest.approx(0.001)
+
+
 # -- what is counted ---------------------------------------------------------------
 def test_voice_and_typed_hours_weekdays_failures_and_time_saved():
     monday = 1_767_571_200.0                                  # 2026-01-05 00:00 UTC, a Monday

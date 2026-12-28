@@ -65,7 +65,7 @@ export interface AppInfo {
   changes: Change[];
   commands_per_minute: number;
   connections_per_user: number;
-  keeps: { on: boolean; days: number; text: boolean; text_days: number };
+  keeps: { on: boolean; days: number; text: boolean; text_days: number; unmet?: boolean };
 }
 
 export interface Bucket { at: number; worked: number; failed: number; cancelled: number; people: number }

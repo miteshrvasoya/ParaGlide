@@ -211,7 +211,7 @@ export interface HostResult {
 export interface Outcome {
     ok: boolean;
     say: string;
-    path?: "fast" | "model" | "none";
+    path?: "fast" | "model" | "memory" | "none";
     timing?: Record<string, number>;
 }
 export type EventName = "ready" | "state" | "partial" | "heard" | "call" | "say" | "done" | "error" | "task-start" | "task-done";

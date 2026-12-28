@@ -121,7 +121,9 @@ export default function Settings() {
           <li>{app.keeps.on
             ? <>Numbers about each command (when, worked or failed, how fast, which screen or action) are kept for <b>{times(app.keeps.days, "day")}</b>.</>
             : "This server isn't keeping command numbers."}</li>
-          <li>{app.keeps.text ? `The words of failed commands are kept for ${app.keeps.text_days} days.` : "What people say isn't kept."}</li>
+          <li>{app.keeps.text ? `The words of failed commands are kept for ${app.keeps.text_days} days.`
+            : app.keeps.unmet ? `The words of requests your app couldn't do are kept for ${app.keeps.text_days} days (switch off on the Failures page).`
+            : "What people say isn't kept."}</li>
           <li>Audio isn't saved. Your data and your people's names stay in your own app.</li>
           <li>People are shown as scrambled ids, so the numbers can count people without knowing who they are.</li>
         </ul>

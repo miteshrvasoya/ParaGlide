@@ -22,7 +22,7 @@ const WHY = {
   over_limit: ["Monthly limit reached", "Your app used all the voice commands in its plan for the month."],
 };
 const KINDS = { screen: "Screen", query: "Question", action: "Action", task: "Task", search: "Search", page: "Working on a page" };
-const PATHS = { fast: ["Instant", "matched without a language model"], model: ["Language model", "worked out by the model"] };
+const PATHS = { fast: ["Instant", "matched without a language model"], model: ["Language model", "worked out by the model"], memory: ["Remembered", "worked before, run without the model"] };
 
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
@@ -140,7 +140,17 @@ function bars(rows, kind) {
   }));
 }
 
+function spend(s) {
+  if (!s) return;
+  const rows = [["Commands", number(s.commands)], ["Needed the language model", number(s.model_commands)],
+    ["Run from phrase memory", number(s.remembered)], ["Tokens sent", number(s.tokens_in)], ["Tokens received", number(s.tokens_out)],
+    ["Model cost", s.cost === null ? "Set AIRHAIL_PRICES to see it" : s.cost.toFixed(4)],
+    ["Cost per command", s.per_command === null ? "–" : s.per_command.toFixed(6)]];
+  $("spend").replaceChildren(table(["", "#"], rows));
+}
+
 function draw(d) {
+  spend(d.spend);
   last = d;
   $("app").textContent = d.key;
   const notice = !d.on ? "This server isn't keeping any numbers (AIRHAIL_STATS_DAYS is 0)."

@@ -233,4 +233,4 @@ def add_dashboard(app: FastAPI, settings: Settings, stats: Stats, store: KeyStor
         if days not in RANGES or not -14 * 60 <= tz <= 14 * 60:
             raise HTTPException(422, "unknown range")
         return JSONResponse({"key": app, "signed": app in settings.secrets, "on": stats.on,
-                             **stats.summary(app, days, tz)}, headers=HEADERS)
+                             **stats.summary(app, days, tz), "spend": stats.spend(app, days, settings.prices)}, headers=HEADERS)

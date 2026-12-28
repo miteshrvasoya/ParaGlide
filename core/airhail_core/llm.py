@@ -52,6 +52,12 @@ def pick_provider(name: str | None) -> str:
     return "gemini"
 
 
+class Reply(str):
+    """The model's text, with what the call used. (Kept on the reply: many requests share a client.)"""
+    usage: dict = {}
+    model: str = ""
+
+
 class LLMError(RuntimeError):
     def __init__(self, message: str, status: int | None = None):
         super().__init__(message)
@@ -213,7 +219,9 @@ class LLMClient:
                 raise LLMError(f"Unexpected response: {str(data)[:500]}") from e
             if isinstance(content, list):  # some providers return content parts
                 content = "".join(p.get("text", "") for p in content if isinstance(p, dict))
-            return content or ""
+            reply = Reply(content or "")
+            reply.usage, reply.model = self.last_usage, self.model
+            return reply
         raise LLMError("Gave up after retries.")
 
 
