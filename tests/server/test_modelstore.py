@@ -264,3 +264,35 @@ def test_a_lower_source_never_overwrites_a_higher_one(store):
     store.ingest("w1", o)
     [s] = store.view("acme", "w1")
     assert s["title"] == "Sales orders" and s["source"] == "sdk"
+
+
+def test_going_back_serves_the_version_before_until_asked_for_the_latest(store):
+    def labels():
+        return json.dumps(store.release("groww", "w1"))
+    store.ingest("w1", obs(BASE))
+    first = store.release("groww", "w1")
+    assert store.go_back("groww", "w1") is False                     # nothing earlier
+    store.ingest("w1", obs(BASE + [el("button", "Brand new thing")]))
+    assert "Brand new thing" in labels()
+    assert store.go_back("groww", "w1") and "Brand new thing" not in labels()
+    assert store.release("groww", "w1")["version"] == first["version"]
+    store.ingest("w1", obs(BASE + [el("button", "Another one")]))     # newer learning waits
+    assert "Another one" not in labels()
+    assert store.summary("w1")[0]["went_back"] is True
+    store.use_latest("groww", "w1")
+    assert "Another one" in labels() and store.summary("w1")[0]["can_go_back"]
+    assert "Brand new thing" not in json.dumps(store.release("groww", "w2"))       # theirs alone
+
+
+def test_what_cannot_be_found_is_noted_once_and_cleared_when_found(store):
+    store.ingest("w1", obs(BASE))
+    assert store.add_problem("w1", "groww", "Watchlist", "Buy") is True
+    assert store.add_problem("w1", "groww", "Watchlist", "Buy") is False
+    assert store.add_problem("w1", "groww", "Watchlist", "Sell") is False       # one email a day
+    assert [p["label"] for p in store.summary("w1")[0]["problems"]] and len(store.summary("w1")[0]["problems"]) == 2
+    store.clear_problem("w1", "groww", "Watchlist", "Buy")
+    assert [p["label"] for p in store.summary("w1")[0]["problems"]] == ["Sell"]
+    store.forget_workspace("w1")
+    with store.db.tx() as db:
+        assert db.execute("SELECT count(*) FROM site_alerts").fetchone()[0] == 0
+

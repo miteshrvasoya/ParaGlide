@@ -132,3 +132,40 @@ def test_a_command_carries_directions_and_only_they_can_be_reported_on():
         with c.app.state.model.db.tx() as db:
             rows = db.execute("SELECT element_id, locator FROM locator_outcomes").fetchall()
         assert [(r[0], json.loads(r[1])) for r in rows] == [(item["element"], NAMED)]
+
+
+def test_what_a_browser_cannot_find_is_listed_emailed_once_and_cleared():
+    save = {"tool": "action", "args": {"name": "learned.bookings.new.save-booking"}}
+    plan = {"calls": [save], "done": True, "say": "Saved."}
+    llm = FakeLLM([plan, {"calls": [], "done": True, "say": "I could not."}, plan])     # fails, then works
+    settings = Settings(stt=False, llm=False, demo=False, keys={}, secrets={}, smtp_url="smtp://127.0.0.1:9",
+                        mail_from="no-reply@example.com", public_url="https://voice.example.com")
+    with TestClient(create_app(settings, llm=llm, log=lambda m: None)) as c:
+        sent = []
+        c.app.state.mail.send = lambda to, subject, text: sent.append(subject)
+        key = personal(c)["key"]
+        settings.unverified.discard(key)
+        h = token(c)
+        c.post("/v1/model/observations", json={"observations": [screen()]}, headers=h)
+        with connect(c, key, EXTENSION) as ws:
+            ws.send_json({"type": "hello", "manifest": {"app": {"name": "shop"}}, "token": h["Authorization"][7:],
+                          "site": "https://shop.example"})
+            until(ws, "ready")
+
+            def press(*used, ok=False):
+                ws.send_json({"type": "text", "text": "please save this booking for me"})
+                call = until(ws, "call")[0]
+                element = call["target"]["button"]["element"]
+                ws.send_json({"type": "result", "id": call["id"], "ok": ok, "error": "" if ok else "not found",
+                              "used": [u if "screen" in u else {"element": element, **u} for u in used]})
+                until(ws, "done")
+
+            def problems():
+                return [(p["screen"], p["label"]) for p in c.get("/portal/api/learned").json()["apps"][0]["problems"]]
+
+            press({"missing": True}, {"screen": "made up", "missing": True})
+            assert problems() == [("New booking", "Save booking")]
+            assert sent.count("AirHail: a site you use has changed") == 1
+            press({"found": True}, ok=True)
+            assert problems() == []
+

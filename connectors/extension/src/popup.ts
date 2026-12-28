@@ -22,6 +22,8 @@ async function show(): Promise<void> {
   ($("enable") as HTMLButtonElement).disabled = !agreed && !($("agree") as HTMLInputElement).checked;
   $("state").textContent = STATES[r.state] || r.state || "Reload the page if the button doesn't appear";
   ($("open") as HTMLButtonElement).disabled = !["idle", "listening", "standby", "thinking"].includes(r.state);
+  $("guide").hidden = !r.learning;
+  $("teach").hidden = !!r.learning;
   if (on) timer = window.setTimeout(show, 700);
 }
 
@@ -37,6 +39,7 @@ $("enable").onclick = async () => {
 };
 $("disable").onclick = async () => { await send({ t: "disable", site }); show(); };
 $("open").onclick = async () => { await send({ t: "show", tab: tab.id }); window.close(); };
+$("guide").onclick = async () => { await send({ t: "guide", tab: tab.id }); window.close(); };
 $("settings").onclick = () => chrome.runtime.openOptionsPage();
 
 (async () => {

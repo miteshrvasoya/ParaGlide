@@ -332,7 +332,12 @@
       const page = [...pages].find((p) => p.tab === m.tab);
       switch (m.t) {
         case "sites":
-          return { sites: await sites(), state: page?.state, consent: !!(await chrome.storage.local.get("consent")).consent };
+          return {
+            sites: await sites(),
+            state: page?.state,
+            consent: !!(await chrome.storage.local.get("consent")).consent,
+            learning: (await readSettings()).learn && !!await token()
+          };
         case "agree":
           await inTurn(() => chrome.storage.local.set({ consent: Date.now() }));
           return {};
@@ -348,6 +353,9 @@
           return {};
         case "show":
           page?.port.postMessage({ t: "show" });
+          return { ok: !!page };
+        case "guide":
+          page?.port.postMessage({ t: "guide" });
           return { ok: !!page };
         case "connect":
           await connect(String(m.code));

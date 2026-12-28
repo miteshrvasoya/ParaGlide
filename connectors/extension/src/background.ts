@@ -269,12 +269,14 @@ chrome.runtime.onMessage.addListener((m: any, sender: any, reply: (r: any) => vo
   const work = async (): Promise<any> => {
     const page = [...pages].find((p) => p.tab === m.tab);
     switch (m.t) {
-      case "sites": return { sites: await sites(), state: page?.state, consent: !!(await chrome.storage.local.get("consent")).consent };
+      case "sites": return { sites: await sites(), state: page?.state, consent: !!(await chrome.storage.local.get("consent")).consent,
+        learning: (await readSettings()).learn && !!(await token()) };
       case "agree": await inTurn(() => chrome.storage.local.set({ consent: Date.now() })); return {};
       case "want": await chrome.storage.session.set({ wanted: m.site }); return {};
       case "enable": await chrome.storage.session.remove("wanted"); await enable(String(m.site)); return {};
       case "disable": await disable(String(m.site)); return {};
       case "show": page?.port.postMessage({ t: "show" }); return { ok: !!page };
+      case "guide": page?.port.postMessage({ t: "guide" }); return { ok: !!page };
       case "connect": await connect(String(m.code)); return {};
       case "signout": await forgetAccount(); waiting.length = 0; restart(); return {};
       case "learning": return { signedIn: !!(await token()) };

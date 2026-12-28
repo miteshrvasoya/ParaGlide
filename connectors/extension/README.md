@@ -61,6 +61,15 @@ commands work on them without anything added to the site.
 Once signed in, the browser connects as your account: your commands are counted in your own dashboard,
 and the portal shows which sites you switched on (only their addresses).
 
+### Guided learning
+
+With learning on, press the toolbar button and choose **Learn this app**. A small box lists the
+menu screens you haven't opened yet. Open them yourself; nothing is pressed for you. Press Done
+when you have had enough.
+
+If something learned can't be found later, **My sites** in the portal says so (and emails you, if
+the server sends email). There you can also go back to an earlier version of what was learned.
+
 ### Commands from what was learned
 
 On a site you have taught it, a signed-in browser can also go to a screen that no menu on the page

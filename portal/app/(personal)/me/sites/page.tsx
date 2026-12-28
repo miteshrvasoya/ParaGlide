@@ -4,7 +4,7 @@ import { Badge, Card, Confirmed } from "@/components/ui";
 import { api } from "@/lib/api";
 import { when } from "@/lib/format";
 
-interface Learned { product: string; name: string; hosts: string[]; private: boolean; screens: number; elements: number; last_seen: number | null; changed: number }
+interface Learned { product: string; name: string; hosts: string[]; private: boolean; screens: number; elements: number; last_seen: number | null; changed: number; went_back: boolean; can_go_back: boolean; problems: { screen: string; label: string; at: number }[] }
 interface Browser { id: number; label: string; created: number; last_used: number }
 
 export default function MySites() {
@@ -26,6 +26,11 @@ export default function MySites() {
   async function getCode() {
     setNote("");
     try { setCode((await api<{ code: string }>("POST", "/extension/code")).code); }
+    catch (e) { setNote(e instanceof Error ? e.message : "That didn't work."); }
+  }
+  async function version(what: "back" | "latest", product: string) {
+    setNote("");
+    try { await api("POST", `/learned/${what}`, { product }); await load(); }
     catch (e) { setNote(e instanceof Error ? e.message : "That didn't work."); }
   }
   async function share(on: boolean) {
@@ -68,7 +73,7 @@ export default function MySites() {
 
       <Card title="2. What AirHail has learned" aside={apps ? <Badge>{apps.length} {apps.length === 1 ? "app" : "apps"}</Badge> : undefined}>
         {apps === null ? <p className="soft">Loading…</p> : apps.length === 0 ? (
-          <p className="soft">Nothing yet. Switch learning on in the extension, then use a site you switched on. Its screens appear here within a minute.</p>
+          <p className="soft">Nothing yet. Switch learning on in the extension, then open a site you switched on and press Learn this app in the AirHail button. Its screens appear here within a minute.</p>
         ) : (
           <ul className="facts">
             {apps.map((a) => (
@@ -82,11 +87,22 @@ export default function MySites() {
                     setForget(null); await load();
                   }}><p className="small">This deletes everything learned about {a.name}. Type your password to confirm.</p></Confirmed>
                 ) : <button type="button" onClick={() => setForget(a.product)}>Delete…</button>}
+                {a.can_go_back && <> <button type="button" onClick={() => version("back", a.product)}>Go back a version</button></>}
+                {a.went_back && <p className="banner">You went back to an earlier version, so newer learning isn&apos;t used.{" "}
+                  <button type="button" onClick={() => version("latest", a.product)}>Use the latest again</button></p>}
+                {a.problems.length > 0 && (
+                  <div className="banner" role="status">
+                    <p>AirHail couldn&apos;t find these, so the site may have changed. Open the screen with learning on to teach it again.</p>
+                    <ul>{a.problems.map((p) => <li key={p.screen + p.label}>{p.label ? `“${p.label}” on ${p.screen}` : `The ${p.screen} screen`} · {when(p.at)}</li>)}</ul>
+                  </div>
+                )}
               </li>
             ))}
           </ul>
         )}
       </Card>
+
+      <p className="error" role="alert">{note}</p>
 
       <Card title="3. Sharing">
         <div className="stack">

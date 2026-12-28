@@ -7,6 +7,7 @@ import { WIDGET_ATTR } from "../../../sdk/web/src/dom";
 import type { Host, Microphone } from "../../../sdk/web/src/types";
 import { fingerprint, observe } from "./capture";
 import { runner } from "./execute";
+import { guide } from "./guide";
 import { fromBase64, toBase64 } from "./shared";
 declare const chrome: any;
 
@@ -97,6 +98,8 @@ function start(): void {
     clearInterval(ping);
     watch.disconnect();
     stopLearning();
+    guiding?.remove();
+    guiding = undefined;
     document.removeEventListener("visibilitychange", onHide);
     pg?.destroy();
     pg = undefined;
@@ -157,6 +160,7 @@ function start(): void {
         }, 0);
         pg.on("state", (s: any) => post({ t: "state", d: s }));
         if (m.learn) startLearning();
+        if (m.learn && tab.guide) startGuide();      // it goes on across page loads
         return;
       case "opened": return line?.opened();
       case "text": return line?.onmessage?.({ data: m.d });
@@ -164,6 +168,7 @@ function start(): void {
       case "mic": return mic?.answered(m.ok, m.why || "The microphone isn't available");
       case "sound": return mic?.heard(fromBase64(m.d));
       case "show": return pg?.open();
+      case "guide": startLearning(); return startGuide();
       case "learn": return m.on ? startLearning() : stopLearning();
       case "off": return stop();
       case "restart": stop(); return void setTimeout(run, 100);
@@ -173,10 +178,18 @@ function start(): void {
   // Learning the app: when a screen settles and is new, its structure goes to the background to be sent.
   let learning: MutationObserver | undefined, later = 0;
   const sent = new Set<string>();
+  let guiding: ReturnType<typeof guide> | undefined;
+  function startGuide(): void {
+    if (guiding) return;
+    guiding = guide((value) => host.keep("guide", value || undefined, false), tab.guide, () => { guiding = undefined; });
+    soon();
+  }
   function look(): void {
     if (over || document.hidden || theirs()) return;
     const o = observe();
-    if (!o || !o.elements.length) return;
+    if (!o) return;
+    guiding?.saw();
+    if (!o.elements.length) return;
     const f = fingerprint(o);
     if (sent.has(f)) return;
     sent.add(f);

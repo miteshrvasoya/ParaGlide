@@ -48,6 +48,17 @@ def _camel(text: str) -> str:
     return s if s[:1].isalpha() else ("p" + s if s else "")
 
 
+def _shape(content: dict) -> str:
+    """What a release would do: screens, buttons and where they are."""
+    screens = [{k: v for k, v in x.items() if k != "auto"} for x in content["screens"]]
+
+    def plain(x):
+        if isinstance(x, dict):
+            return {k: sorted(v, key=_json) if k == "locators" else plain(v) for k, v in x.items() if k != "element"}
+        return x
+    return json.dumps([screens, content["actions"], plain(content["targets"])], sort_keys=True)
+
+
 class ModelStore:
     def __init__(self, database: Database | None = None, clock=time.time):
         self.clock = clock
@@ -170,7 +181,17 @@ class ModelStore:
                     continue
                 els = db.execute("SELECT count(*) FROM elements WHERE stale=0 AND screen_id IN "
                                  "(SELECT id FROM screens WHERE product=%s AND workspace=%s)", (p["id"], workspace)).fetchone()[0]
-                out.append({"product": p["id"], "name": p["name"], "hosts": json.loads(p["host_patterns"]),
+                latest = db.execute("SELECT version, content FROM releases WHERE product=%s AND workspace=%s AND retired=0 "
+                                    "ORDER BY version DESC LIMIT 1", (p["id"], workspace)).fetchone()
+                pin = db.execute("SELECT r.version, r.content FROM release_pins x JOIN releases r USING (workspace, product, version) "
+                                 "WHERE x.workspace=%s AND x.product=%s", (workspace, p["id"])).fetchone()
+                serving = pin or latest
+                back = serving and self._earlier(db, p["id"], workspace, serving["version"], json.loads(serving["content"]))
+                problems = [dict(r) for r in db.execute(
+                    "SELECT screen, label, at FROM site_alerts WHERE workspace=%s AND product=%s AND at>%s ORDER BY at DESC LIMIT 10",
+                    (workspace, p["id"], self.clock() - 30 * 86400)).fetchall()]
+                out.append({"went_back": bool(pin), "can_go_back": back is not None, "problems": problems,
+                            "product": p["id"], "name": p["name"], "hosts": json.loads(p["host_patterns"]),
                             "private": p["visibility"] == "private", "screens": mine["n"], "elements": els,
                             "last_seen": mine["at"], "changed": mine["changed"]})
         return sorted(out, key=lambda x: -(x["last_seen"] or 0))
@@ -406,6 +427,9 @@ class ModelStore:
     def release(self, product: str, workspace: str) -> dict:
         """{version, screens, actions, targets} for this customer. A new version is kept whenever
         what was learned, or the order of the ways to find something, has changed."""
+        pinned = self._pinned(product, workspace)
+        if pinned:
+            return pinned
         with self.db.tx(workspace) as db:
             record = {(r["element_id"], r["locator"]): (r["worked"], r["failed"])
                       for r in db.execute("SELECT element_id, locator, worked, failed FROM locator_outcomes WHERE workspace=%s",
@@ -438,6 +462,62 @@ class ModelStore:
                        (*mine, version, digest, text, self.clock()))
             db.execute("DELETE FROM releases WHERE product=%s AND workspace=%s AND version <= %s", (*mine, version - KEEP_RELEASES))
         return {**content, "version": version}
+
+    def _pinned(self, product: str, workspace: str) -> dict | None:
+        """The version the customer went back to, if they did."""
+        with self.db.tx(workspace) as db:
+            r = db.execute("SELECT r.version, r.content FROM release_pins p JOIN releases r USING (workspace, product, version) "
+                           "WHERE p.workspace=%s AND p.product=%s", (workspace, product)).fetchone()
+        return {**json.loads(r["content"]), "version": r["version"]} if r else None
+
+    def _earlier(self, db, product: str, workspace: str, version: int, content: dict) -> int | None:
+        """The newest version before this one that would act differently. Versions that differ
+        only in which way of finding something is tried first don't count."""
+        for r in db.execute("SELECT version, content FROM releases WHERE product=%s AND workspace=%s AND version<%s "
+                            "AND retired=0 ORDER BY version DESC", (product, workspace, version)).fetchall():
+            if _shape(json.loads(r["content"])) != _shape(content):
+                return r["version"]
+        return None
+
+    def go_back(self, product: str, workspace: str) -> bool:
+        """Serve the version before the one in use, until `use_latest`. Pressing again goes further."""
+        if not self.visible(product, workspace):
+            return False
+        now = self.release(product, workspace)
+        with self.lock, self.db.tx(workspace) as db:
+            version = self._earlier(db, product, workspace, now["version"], now)
+            if version is None:
+                return False
+            db.execute("INSERT INTO release_pins VALUES (%s,%s,%s) ON CONFLICT (workspace, product) "
+                       "DO UPDATE SET version=excluded.version", (workspace, product, version))
+        return True
+
+    def use_latest(self, product: str, workspace: str) -> None:
+        with self.lock, self.db.tx(workspace) as db:
+            db.execute("DELETE FROM release_pins WHERE workspace=%s AND product=%s", (workspace, product))
+
+    # -- a site that stopped matching --------------------------------------------------------------
+    def add_problem(self, workspace: str, product: str, screen: str, label: str = "") -> bool:
+        """Note something that couldn't be found. True: tell the owner now (once a day a product)."""
+        now = self.clock()
+        with self.lock, self.db.tx(workspace) as db:
+            new = db.execute("INSERT INTO site_alerts (workspace, product, screen, label, at) VALUES (%s,%s,%s,%s,%s) "
+                             "ON CONFLICT DO NOTHING", (workspace, product, screen, label, now)).rowcount
+            if not new:
+                db.execute("UPDATE site_alerts SET at=%s WHERE workspace=%s AND product=%s AND screen=%s AND label=%s",
+                           (now, workspace, product, screen, label))
+                return False
+            if db.execute("SELECT 1 FROM site_alerts WHERE workspace=%s AND product=%s AND mailed>%s",
+                          (workspace, product, now - 86400)).fetchone():
+                return False
+            db.execute("UPDATE site_alerts SET mailed=%s WHERE workspace=%s AND product=%s AND screen=%s AND label=%s",
+                       (now, workspace, product, screen, label))
+        return True
+
+    def clear_problem(self, workspace: str, product: str, screen: str, label: str = "") -> None:
+        with self.lock, self.db.tx(workspace) as db:
+            db.execute("DELETE FROM site_alerts WHERE workspace=%s AND product=%s AND screen=%s AND label=%s",
+                       (workspace, product, screen, label))
 
     def retire_release(self, product: str, workspace: str) -> bool:
         """Take back the newest version, for a site that changed or something learned wrongly."""
@@ -523,6 +603,8 @@ class ModelStore:
             db.execute(f"DELETE FROM releases WHERE workspace=%s {sel}", (workspace, *arg))
             if not product:
                 db.execute("DELETE FROM locator_outcomes WHERE workspace=%s", (workspace,))
+            db.execute(f"DELETE FROM release_pins WHERE workspace=%s {sel}", (workspace, *arg))
+            db.execute(f"DELETE FROM site_alerts WHERE workspace=%s {sel}", (workspace, *arg))
             obs = db.execute(f"DELETE FROM observations WHERE workspace=%s {sel}", (workspace, *arg)).rowcount
             words = db.execute(f"DELETE FROM vocabulary WHERE workspace=%s {sel}", (workspace, *arg)).rowcount
             if product:

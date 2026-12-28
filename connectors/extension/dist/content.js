@@ -3178,9 +3178,13 @@ registerProcessor("pg-capture", PgCapture);
       const hits = pool.filter((x) => locator.by === "role" ? roleOf(x.el) === locator.role && named(x) : locator.by === "attr" ? x.el.getAttribute(locator.attr) === locator.value : norm(x.label) === norm(locator.value || ""));
       const ok = hits.length === 1 && (kind === "fields" || named(hits[0]));
       used.push({ element: item.element, locator, ok });
-      if (ok) return hits[0];
+      if (ok) {
+        used.push({ element: item.element, found: true });
+        return hits[0];
+      }
     }
     const same3 = pool.filter(named);
+    used.push({ element: item.element, [same3.length === 1 ? "found" : "missing"]: true });
     return same3.length === 1 ? same3[0] : void 0;
   }
   function go(target) {
@@ -3212,10 +3216,18 @@ registerProcessor("pg-capture", PgCapture);
       if (routeOf(location.href) !== target.route) {
         if (++job.moves > 2) return fail(`"${target.title}" didn't open`);
         keep(job);
-        if (!go(target)) return fail(`I can't find the way to "${target.title}" from here`);
+        const lost = () => used.push({ screen: target.title, missing: true });
+        if (!go(target)) {
+          lost();
+          return fail(`I can't find the way to "${target.title}" from here`);
+        }
         for (let i = 0; i < 100 && routeOf(location.href) !== target.route; i++) await new Promise((r) => setTimeout(r, 100));
-        if (routeOf(location.href) !== target.route) return fail(`"${target.title}" didn't open`);
+        if (routeOf(location.href) !== target.route) {
+          lost();
+          return fail(`"${target.title}" didn't open`);
+        }
       }
+      used.push({ screen: target.title, found: true });
       keep();
       await settle(150, 4e3);
       const wanted = Object.entries(job.params);
@@ -3272,6 +3284,70 @@ registerProcessor("pg-capture", PgCapture);
         until: Date.now() + 15e4,
         moves: 0
       }, ask);
+    };
+  }
+
+  // connectors/extension/src/guide.ts
+  var CSS3 = `:host{all:initial}
+div{position:fixed;left:16px;bottom:16px;z-index:2147483646;width:260px;max-height:45vh;overflow:auto;box-sizing:border-box;
+  padding:12px 14px;border-radius:12px;border:1px solid #cbd5e1;background:#fff;color:#1f2937;font:13px/1.45 system-ui,sans-serif;
+  box-shadow:0 8px 28px rgba(0,0,0,.18)}
+p{margin:0 0 8px}ul{margin:0 0 8px;padding-left:18px}
+button{font:inherit;padding:5px 12px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;color:inherit;cursor:pointer}`;
+  function guide(keep, kept, done) {
+    let seen = [];
+    try {
+      seen = JSON.parse(kept || "").seen || [];
+    } catch {
+    }
+    const host = document.createElement("airhail-guide");
+    host.setAttribute(WIDGET_ATTR, "guide");
+    const root = host.attachShadow({ mode: "open" });
+    const style = document.createElement("style");
+    style.textContent = CSS3;
+    const box = document.createElement("div");
+    box.setAttribute("role", "status");
+    root.append(style, box);
+    document.body.append(host);
+    const save = () => keep(JSON.stringify({ seen }));
+    const remove = () => host.remove();
+    const line = (tag, text2) => Object.assign(document.createElement(tag), { textContent: text2 });
+    function draw() {
+      const left = discoverScreens().filter((s) => {
+        try {
+          return !seen.includes(pathKey(new URL(s.href, location.href).href));
+        } catch {
+          return false;
+        }
+      });
+      const list = document.createElement("ul");
+      list.append(...left.slice(0, 8).map((s) => line("li", s.title)));
+      const close = line("button", "Done");
+      close.onclick = () => {
+        keep("");
+        remove();
+        done();
+      };
+      box.replaceChildren(
+        line("p", `AirHail is learning this app. Screens opened: ${seen.length}.`),
+        line("p", left.length ? `Open these from the menu when you can${left.length > 8 ? ` (and ${left.length - 8} more)` : ""}:` : "Every screen in the menu has been opened. Open any others you use."),
+        list,
+        close
+      );
+    }
+    save();
+    draw();
+    return {
+      /** The screen on show has been looked at. */
+      saw() {
+        const here = pathKey(location.href);
+        if (!seen.includes(here)) {
+          seen.push(here);
+          save();
+        }
+        draw();
+      },
+      remove
     };
   }
 
@@ -3381,6 +3457,8 @@ registerProcessor("pg-capture", PgCapture);
       clearInterval(ping);
       watch.disconnect();
       stopLearning();
+      guiding?.remove();
+      guiding = void 0;
       document.removeEventListener("visibilitychange", onHide);
       pg?.destroy();
       pg = void 0;
@@ -3452,6 +3530,7 @@ registerProcessor("pg-capture", PgCapture);
           }, 0);
           pg.on("state", (s) => post({ t: "state", d: s }));
           if (m.learn) startLearning();
+          if (m.learn && tab.guide) startGuide();
           return;
         case "opened":
           return line?.opened();
@@ -3465,6 +3544,9 @@ registerProcessor("pg-capture", PgCapture);
           return mic?.heard(fromBase64(m.d));
         case "show":
           return pg?.open();
+        case "guide":
+          startLearning();
+          return startGuide();
         case "learn":
           return m.on ? startLearning() : stopLearning();
         case "off":
@@ -3476,10 +3558,20 @@ registerProcessor("pg-capture", PgCapture);
     }
     let learning, later = 0;
     const sent = /* @__PURE__ */ new Set();
+    let guiding;
+    function startGuide() {
+      if (guiding) return;
+      guiding = guide((value) => host.keep("guide", value || void 0, false), tab.guide, () => {
+        guiding = void 0;
+      });
+      soon();
+    }
     function look() {
       if (over || document.hidden || theirs()) return;
       const o = observe();
-      if (!o || !o.elements.length) return;
+      if (!o) return;
+      guiding?.saw();
+      if (!o.elements.length) return;
       const f = fingerprint(o);
       if (sent.has(f)) return;
       sent.add(f);

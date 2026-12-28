@@ -29,3 +29,18 @@ def warn(settings, stats, store, mail, key: str) -> None:
                    "they run out.\n") + "\nAsk your AirHail contact if you need more.\n")
     except Exception as e:
         stats.log(f"A limit warning couldn't be sent ({type(e).__name__}).")
+
+
+def site_problem(store, mail, key: str) -> None:
+    """Tell the owner that something AirHail learned about a site can't be found any more."""
+    try:
+        if not (mail.on and store):
+            return
+        a = store.get(key)
+        if a["email"] and key not in store.settings.unverified:
+            mail.send(a["email"], "AirHail: a site you use has changed",
+                      "AirHail couldn't find something it had learned on one of your sites. See which under "
+                      f"My sites in the portal:\n\n{store.settings.public_url.rstrip('/')}/portal/me/sites/\n")
+    except Exception:
+        pass                                        # never fails a command
+

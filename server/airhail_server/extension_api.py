@@ -68,6 +68,10 @@ class Forget(BaseModel):
     product: str | None = Field(default=None, max_length=60)
 
 
+class Product(BaseModel):
+    product: str = Field(max_length=60)
+
+
 class Sites(BaseModel):
     sites: list[str] = Field(max_length=200)
 
@@ -130,6 +134,17 @@ def add_extension(app: FastAPI, model: ModelStore, who, again) -> None:
     def sharing(request: Request, body: Sharing):
         model.set_sharing(workspace_of(who(request)), body.share)
         return {"sharing": body.share}
+
+    @app.post("/portal/api/learned/back")
+    def back(request: Request, body: Product):
+        if not model.go_back(body.product, workspace_of(who(request))):
+            raise HTTPException(409, "There is no earlier version to go back to.")
+        return {"ok": True}
+
+    @app.post("/portal/api/learned/latest")
+    def latest(request: Request, body: Product):
+        model.use_latest(body.product, workspace_of(who(request)))
+        return {"ok": True}
 
     @app.post("/portal/api/learned/forget")
     def forget(request: Request, body: Forget):

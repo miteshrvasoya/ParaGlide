@@ -40,9 +40,10 @@ function find(item: Item, kind: "fields" | "buttons", used: any[]): { el: HTMLEl
     // A renamed button may do something else now, whatever its id says.
     const ok = hits.length === 1 && (kind === "fields" || named(hits[0]));
     used.push({ element: item.element, locator, ok });
-    if (ok) return hits[0];
+    if (ok) { used.push({ element: item.element, found: true }); return hits[0]; }
   }
   const same = pool.filter(named);
+  used.push({ element: item.element, [same.length === 1 ? "found" : "missing"]: true });
   return same.length === 1 ? same[0] : undefined;
 }
 
@@ -68,10 +69,12 @@ export function runner(host: Pick<Host, "keep" | "recall">) {
     if (routeOf(location.href) !== target.route) {
       if (++job.moves > 2) return fail(`"${target.title}" didn't open`);
       keep(job);                                      // the page may be replaced now
-      if (!go(target)) return fail(`I can't find the way to "${target.title}" from here`);
+      const lost = () => used.push({ screen: target.title, missing: true });
+      if (!go(target)) { lost(); return fail(`I can't find the way to "${target.title}" from here`); }
       for (let i = 0; i < 100 && routeOf(location.href) !== target.route; i++) await new Promise((r) => setTimeout(r, 100));
-      if (routeOf(location.href) !== target.route) return fail(`"${target.title}" didn't open`);
+      if (routeOf(location.href) !== target.route) { lost(); return fail(`"${target.title}" didn't open`); }
     }
+    used.push({ screen: target.title, found: true });
     keep();                                           // done once, whatever happens next
     await settle(150, 4000);
 

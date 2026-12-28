@@ -122,7 +122,9 @@ class Session:
                  memories: MemoryStore | None = None, key: str = "",
                  settings: Settings | None = None, limits: Limits | None = None,
                  stats: Stats | None = None, registry=None, model=None,
-                 phrases: Phrases | None = None, warn=None):
+                 phrases: Phrases | None = None, warn=None, tell=None):
+        self.tell = tell                           # email the owner: a site stopped matching
+        self.product = None                        # the learned app of this page's site
         self.warn = warn                           # email the owner near the monthly limit
         self.phrases = phrases                     # what worked before, to skip the model
         self.learnt: dict = {}                     # reply ref -> the phrase to forget if it was wrong
@@ -281,7 +283,7 @@ class Session:
 
     async def add_learned(self, site: str) -> None:
         """For a signed-in customer: add what was learned about the site they are on."""
-        self.targets, self.locatable = {}, {}
+        self.targets, self.locatable, self.product = {}, {}, None
         if self.model is None or self.key not in self.settings.personal or "://" not in site:
             return
         workspace, host = "app:" + self.key, site.split("://", 1)[1]
@@ -292,12 +294,38 @@ class Session:
         try:
             release = await asyncio.get_running_loop().run_in_executor(None, build)
             if release:
+                self.product = self.model.product_for_host(host, workspace)
                 self.manifest, self.targets = learned.merge(self.manifest, release)
                 self.locatable = learned.locatable(self.targets)
         except Exception as e:                     # the page's own description still works
             self.log(f"[{self.id}] what was learned can't be used: {type(e).__name__}: {e}")
 
+    def note_problems(self, used: list) -> None:
+        """Learned screens, fields and buttons that the browser did or didn't find. Only what it
+        was sent can be reported."""
+        if not (self.product and self.targets):
+            return
+        titles = {t["title"] for t in self.targets.values()}
+        items = {item["element"]: (t["title"], item["label"]) for t in self.targets.values()
+                 for item in [*t.get("fields", {}).values(), *([t["button"]] if "button" in t else [])]}
+        workspace = "app:" + self.key
+        for u in used:
+            if not isinstance(u, dict) or not (u.get("found") or u.get("missing")):
+                continue
+            where = items.get(u["element"]) if isinstance(u.get("element"), int) else \
+                (u["screen"], "") if isinstance(u.get("screen"), str) and u["screen"] in titles else None
+            if where is None:
+                continue
+            try:
+                if u.get("found"):
+                    self.model.clear_problem(workspace, self.product, *where)
+                elif self.model.add_problem(workspace, self.product, *where) and self.tell is not None:
+                    self.tell(self.key)
+            except Exception as e:
+                self.log(f"[{self.id}] a problem with a site wasn't noted: {type(e).__name__}")
+
     def report_locators(self, used) -> None:
+        self.note_problems(used[:40] if isinstance(used, list) else [])
         outcomes = []
         for u in (used if isinstance(used, list) else [])[:40]:
             if isinstance(u, dict) and isinstance(u.get("locator"), dict) and isinstance(u.get("element"), int):

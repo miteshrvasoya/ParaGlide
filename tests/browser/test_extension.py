@@ -506,6 +506,36 @@ def test_learning_an_app_sends_structure_and_never_values(world):
     assert world.ask(t="learning") == {"signedIn": False}
 
 
+def test_learn_this_app_lists_what_is_left_to_open(world):
+    """The guide counts the screens opened and goes on across page loads; Done takes it away."""
+    import requests
+    me = requests.Session()
+    made = me.post(world.server + "/portal/api/sign-up", json={"kind": "personal", "owner": "Meena Iyer",
+                   "email": "guide@acme.example", "password": "a good long password"})
+    assert made.status_code == 200, made.text
+    code = me.post(world.server + "/portal/api/extension/code").json()["code"]
+    assert world.ask(t="connect", code=code) == {}
+    world.home.evaluate("""async () => { const s = (await chrome.storage.local.get('settings')).settings || {};
+        await chrome.storage.local.set({settings: {...s, learn: true}}); }""")
+    world.ask(t="restart")
+    page = world.on(world.classic, "/bookings")
+    assert world.ask(t="sites")["learning"] is True
+    tab = world.home.evaluate("async u => (await chrome.tabs.query({url: u + '/*'}))[0].id", world.classic)
+    assert world.ask(t="guide", tab=tab) == {"ok": True}
+    box = "document.querySelector('airhail-guide')?.shadowRoot.textContent || ''"
+    wait(page, f"({box}).includes('Screens opened: 1.')")
+    assert "Open these from the menu" in page.evaluate(box)
+    page.goto(world.classic + "/customers")
+    wait(page, f"({box}).includes('Screens opened: 2.')")
+    page.locator("airhail-guide button").click()
+    assert page.locator("airhail-guide").count() == 0
+    page.goto(world.classic + "/bookings")
+    world.until(page, "Alt+K")
+    page.wait_for_timeout(2500)
+    assert page.locator("airhail-guide").count() == 0
+    world.ask(t="signout")
+
+
 def test_commands_run_from_what_was_learned(world):
     """On a site with no AirHail in it: filters and a button this browser no longer remembers, and a
     screen that isn't in the menu, all from what the server learned."""
