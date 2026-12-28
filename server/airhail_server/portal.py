@@ -21,6 +21,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 from starlette.staticfiles import StaticFiles
 
+from . import sample
 from .config import EXTENSION
 from .admin import HEADERS, LASTS, NOBODY, OPERATOR, SignIn, SignIns, password_ok, same_site
 from .config import Settings
@@ -65,6 +66,10 @@ class PortalSignIn(SignIn):
 
 class Voice(BaseModel):
     on: bool
+
+
+class Attempt(BaseModel):
+    text: str = Field(max_length=200)
 
 
 class KeepUnmet(BaseModel):
@@ -269,6 +274,25 @@ def add_portal(app: FastAPI, settings: Settings, stats: Stats, store: KeyStore |
                              "email": a["email"] if a else "", "owner": a["owner"] if a else "",
                              "kind": kind_of(key), **({"unverified": True} if mail.on and key in settings.unverified else {})}, headers=HEADERS)
 
+    # -- looking around ------------------------------------------------------------------
+    @app.get("/portal/api/changes", include_in_schema=False)
+    def changes(request: Request):
+        key = who(request)
+        return JSONResponse({"on": stats.on, "days": stats.days, "rows": stats.changes(key) if stats.on else []},
+                            headers=HEADERS)
+
+    @app.get("/portal/api/try", include_in_schema=False)
+    def examples(request: Request):
+        who(request)
+        return JSONResponse({"examples": sample.EXAMPLES, "screens": [s["title"] for s in sample.MANIFEST["screens"]]},
+                            headers=HEADERS)
+
+    @app.post("/portal/api/try", include_in_schema=False)
+    def attempt(body: Attempt, request: Request):
+        same_site(request)
+        who(request)
+        return JSONResponse(sample.attempt(body.text), headers=HEADERS)
+
     # -- links sent by email -----------------------------------------------------------
     @app.post("/portal/api/resend", include_in_schema=False)
     def resend(request: Request):
@@ -320,7 +344,8 @@ def add_portal(app: FastAPI, settings: Settings, stats: Stats, store: KeyStore |
     def my_data(request: Request):
         key, a = mine(request)
         d = {"account": {k: a[k] for k in ("key", "name", "owner", "email", "kind", "plan", "origins", "created")},
-             "commands": stats.everything(key) if stats.on else [], "activity": store.activity(key),
+             "commands": stats.everything(key) if stats.on else [],
+             "changes_by_voice": stats.changes(key, 100_000) if stats.on else [], "activity": store.activity(key),
              "learned": model.everything("app:" + key) if model else {}}
         return Response(json.dumps(d, indent=1, default=str), media_type="application/json", headers={
             **HEADERS, "Content-Disposition": 'attachment; filename="airhail-my-data.json"'})

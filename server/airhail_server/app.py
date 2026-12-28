@@ -27,6 +27,7 @@ from .memory import MemoryStore
 from .mail import Mail
 from .metrics import Stats
 from .phrases import Phrases
+from .usage import warn as warn_limit
 from .session import Session
 
 
@@ -201,7 +202,8 @@ def create_app(settings: Settings | None = None, llm=..., transcriber=..., log=p
             await ws.close(code=4403, reason="voice is switched off for this app")
             return
         await Session(ws, planner, transcriber, log, memories, key, settings, limits,
-                      stats, registry=store, model=model, phrases=memory_of_phrases).serve()
+                      stats, registry=store, model=model, phrases=memory_of_phrases,
+                      warn=lambda k: warn_limit(settings, stats, store, mail, k)).serve()
 
     if settings.demo:
         demo = ROOT / "examples" / "business-app"

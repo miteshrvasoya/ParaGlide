@@ -133,10 +133,22 @@ def speech(folder: Path) -> dict:
     return dict(totals)
 
 
+def cases(failures: list[dict]) -> str:
+    """The sentences that failed, ready to become tests in tests/commands/. Each is a comment until
+    someone writes the call it should make (format: tests/commands/run.py)."""
+    out = ["# From Stage C. The repository is public: replace real names and numbers with made-up ones.",
+           "# Write the expected call, then remove the leading '# '."]
+    for r in failures:
+        out += [f"\n## {r['app']}: {r.get('expected') or 'what should happen?'}",
+                f"# en | {(r.get('heard') or r['say']).replace('|', ' ')} | CALL"]
+    return "\n".join(out) + "\n"
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("sheets", nargs="*", help="filled .csv test sheets")
     ap.add_argument("--speech", type=Path, help="the folder of /voice-check recordings")
+    ap.add_argument("--cases", type=Path, help="write the failed sentences here, to make tests of")
     args = ap.parse_args(argv)
     if args.speech:
         found = speech(args.speech)
@@ -154,6 +166,9 @@ def main(argv: list[str] | None = None) -> int:
         ap.error("name a test sheet, or --speech")
     result = score(read(paths))
     print(report(result))
+    if args.cases:
+        args.cases.parent.mkdir(parents=True, exist_ok=True)
+        args.cases.write_text(cases(result["failures"]), encoding="utf-8")
     return {"PASS": 0, "FAIL": 1}.get(result["verdict"], 2)
 
 

@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Checks } from "@/components/Checks";
+import { TryIt } from "@/components/TryIt";
 import { usePortal } from "@/components/data";
 import { Code, Card, Value } from "@/components/ui";
 import { BACKENDS, type Backend, FRAMEWORKS, type Framework, INSTALL, integration, registerExample, tokenCode } from "@/lib/snippets";
@@ -38,6 +39,8 @@ export default function Setup() {
         <div style={{ marginTop: 14 }}><Checks checks={app.checks} /></div>
         <p className="small" style={{ marginTop: 14 }}>AirHail only sees whether a page connected and how much it described. It never sees what is on your screens or in your data, apart from the names of screens and fields you register.</p>
       </Card>
+
+      <TryIt />
 
       <Card title="1 · Your key">
         <div className="stack">

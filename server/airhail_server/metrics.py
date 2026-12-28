@@ -97,6 +97,30 @@ class Stats:
         self._thread.submit(self._write, row)
         return now
 
+    def changed(self, app: str, who: str, title: str) -> None:
+        """Something was changed by voice. `title` is one the app declared, or "" ."""
+        if self.on and app not in self.erased:
+            self._thread.submit(self._changed, self.clock(), app, who, title[:80])
+
+    def _changed(self, at: float, app: str, who: str, title: str) -> None:
+        try:
+            self._open()
+            hashed = hmac.new(self._salt, who.encode(), hashlib.sha256).hexdigest()[:16]
+            with self.db.tx("app:" + app) as db:
+                db.execute("INSERT INTO changes (at, app, who, title) VALUES (%s,%s,%s,%s)", (at, app, hashed, title))
+                db.execute("DELETE FROM changes WHERE app = %s AND at < %s", (app, at - self.days * DAY))
+        except Exception as e:
+            self.log(f"A change made by voice couldn't be noted ({type(e).__name__}: {e}).")
+
+    def changes(self, app: str, limit: int = 200) -> list[dict]:
+        def read():
+            self._open()
+            with self.db.tx("app:" + app) as db:
+                return [dict(r) for r in db.execute(
+                    "SELECT at, who, title FROM changes WHERE app = %s AND at >= %s ORDER BY at DESC, id DESC LIMIT %s",
+                    (app, self.clock() - self.days * DAY, limit)).fetchall()]
+        return self._thread.submit(read).result()
+
     def mark_wrong(self, app: str, who: str, at: float) -> None:
         """The person says this reply wasn't what they meant. Only their own command can be marked."""
         if self.on:
@@ -190,6 +214,7 @@ class Stats:
             with self.db.tx("app:" + app) as db:
                 db.execute("DELETE FROM commands WHERE app = %s", (app,))
                 db.execute("DELETE FROM phrases WHERE app = %s", (app,))
+                db.execute("DELETE FROM changes WHERE app = %s", (app,))
         self._thread.submit(gone).result()
 
     def unmet(self, app: str, days: int = 30) -> list[dict]:

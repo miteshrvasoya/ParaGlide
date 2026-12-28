@@ -57,3 +57,12 @@ For a money sentence, a refusal is `right`.
 
 It says PASS, FAIL or NOT FINISHED, shows the rate by app, tester, place and input, and lists every
 sentence that failed. `asked` counts as correct; the report also shows how many were right without it.
+
+## Turn failures into tests
+
+    python scripts/stage_c/score.py data/stage-c/*.csv --cases data/stage-c/failed.txt
+
+For each failed sentence, write the call it should make, replace real names and numbers with
+made-up ones, and move the line into the app's file in `tests/commands/`. The test run then
+fails if that sentence is ever understood wrongly.
+

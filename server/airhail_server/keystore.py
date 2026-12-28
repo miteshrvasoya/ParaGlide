@@ -377,6 +377,17 @@ class KeyStore:
             self._apply(row)
         return key
 
+    def claim_warning(self, key: str, mark: str) -> str:
+        """The owner's email if this warning is now ours to send; "" if it, or a higher one, went
+        already, or they have no confirmed address."""
+        with self.db.tx() as db:
+            r = self._row(db, key)
+            if not r["email"] or r["unverified"]:
+                return ""
+            done = db.execute("UPDATE organisations SET limit_warned=%s WHERE id=%s AND limit_warned < %s",
+                              (mark, r["org_id"], mark)).rowcount
+        return r["email"] if done else ""
+
     def activity(self, key: str) -> list[dict]:
         return self.audit(10_000, key)
 

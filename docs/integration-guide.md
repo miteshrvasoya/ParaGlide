@@ -514,3 +514,9 @@ then confirm their address before voice works for them, and people can reset a f
 password. Customers can download their data and delete their account in the portal's Settings.
 The privacy notice is at `/portal/privacy/` and the terms at `/portal/terms/`.
 
+## Changes made by voice and limit warnings
+
+The portal's Activity page lists what was changed by voice: actions, tasks and anything that asked
+for a yes first. It keeps the action's title, never what was filled in. With email set up, the
+owner is told when 80% of the monthly commands are used, and when all of them are.
+

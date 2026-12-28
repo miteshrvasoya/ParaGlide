@@ -18,6 +18,7 @@ export default function Privacy() {
       <ul>
         <li><b>Your account:</b> name, email address and a one-way fingerprint of your password.</li>
         <li><b>Numbers about each command:</b> when, whether it worked, how long it took, which screen or action, and a scrambled id in place of who you are. Kept for 90 days unless the server is set otherwise.</li>
+        <li><b>Changes made by voice:</b> which action, when, and the scrambled id, but not what was filled in. Kept as long as the numbers.</li>
         <li><b>The words you said:</b> not kept, except in two cases. The people who run the server may keep the words of commands that failed for 14 days.
           A business may keep, for 14 days, the words of requests its app couldn&apos;t do. Those words can include names.</li>
         <li><b>Phrases that worked:</b> a keyed fingerprint of the words, not the words, so the same phrase runs faster. Kept for 90 days after last use.</li>

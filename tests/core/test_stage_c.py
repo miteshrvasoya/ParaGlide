@@ -54,3 +54,12 @@ def test_word_errors_of_each_speech_model(tmp_path):
     (tmp_path / "2.json").write_text(json.dumps({"heard": {"base": {"text": "never written down"}}}))
     found = score.speech(tmp_path)
     assert list(found) == ["base"] and (found["base"]["errors"], found["base"]["words"]) == (1, 3)
+
+
+def test_failed_sentences_become_test_lines_waiting_for_their_call():
+    failed = rows(["failed"])
+    failed[0]["heard"] = "open | it"
+    text = score.cases(score.score(failed)["failures"])
+    assert "# en | open   it | CALL" in text
+    assert all(not line or line.startswith("#") for line in text.splitlines())
+

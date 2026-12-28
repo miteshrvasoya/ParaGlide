@@ -122,7 +122,8 @@ class Session:
                  memories: MemoryStore | None = None, key: str = "",
                  settings: Settings | None = None, limits: Limits | None = None,
                  stats: Stats | None = None, registry=None, model=None,
-                 phrases: Phrases | None = None):
+                 phrases: Phrases | None = None, warn=None):
+        self.warn = warn                           # email the owner near the monthly limit
         self.phrases = phrases                     # what worked before, to skip the model
         self.learnt: dict = {}                     # reply ref -> the phrase to forget if it was wrong
         self.model = model                         # what was learned about sites, for personal accounts
@@ -568,6 +569,8 @@ class Session:
             refused, why = "This app has used all its voice commands for the month.", "over_limit"
         elif not self.limits.command(self.who):
             refused = "That's a lot of commands. Please wait a moment and try again."
+        if why == "over_limit":
+            self.check_limit()
         if refused:
             self.count(False, why if why else "too_long" if len(text) > MAX_COMMAND else "too_many",
                        voice=spoken)
@@ -580,6 +583,10 @@ class Session:
         task = asyncio.create_task(self.run_command(self.run, dict(self.context), stt_ms))
         self._tasks.add(task)                  # keep a reference, or it may be thrown away
         task.add_done_callback(self._tasks.discard)
+
+    def check_limit(self) -> None:
+        if self.warn is not None and self.settings.monthly_limits.get(self.key):
+            self.loop.run_in_executor(None, self.warn, self.key)
 
     async def next_page(self, run: Run) -> Session | None:
         """The connection to use now: this one, or that of the page that replaced it."""
@@ -604,6 +611,7 @@ class Session:
         run.kind, run.target = self.about(tool, args)
         asked = time.perf_counter()
         r = await page.call(tool, args, confirm, names=names)
+        self.note_change(tool, args, confirm, r)
         if confirm:
             run.waited += time.perf_counter() - asked      # the person was thinking, not us
             run.unanswered = run.unanswered or bool(r.get("late"))
@@ -649,6 +657,11 @@ class Session:
         item = protocol.find(self.manifest, group, str(args.get("screen") or args.get("name") or ""))
         private = not item or item.get("auto") or self.target_of(tool, args)      # read off their site
         return kind, "" if private else str(item.get("title") or "")
+
+    def note_change(self, tool: str, args: dict, confirm: bool, r: dict) -> None:
+        """Keep the list of what voice changed: actions, tasks and anything that asked first."""
+        if r.get("ok") and (confirm or tool in ("action", "task")):
+            self.stats.changed(self.key, self.who, self.about(tool, args)[1])
 
     def count(self, ok: bool, reason: str = "", **details) -> float | None:
         return self.stats.record(self.key, self.who, ok, reason, **details)
@@ -754,6 +767,7 @@ class Session:
                        model=timing.get("model", ""),
                        ms=max(0, round(timing["server_ms"] - run.waited * 1000)) + (stt_ms or 0))
             self.memory.add(run.text, out.say)
+            self.check_limit()
             if ref and remembered:
                 self.learnt = {ref: remembered}
             said = f": {run.text!r} -> {out.say!r}" if self.settings.log_speech else ""
