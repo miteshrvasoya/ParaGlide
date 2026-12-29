@@ -5,13 +5,14 @@
     server: "http://127.0.0.1:8780",
     key: "pk_local_dev",
     speak: true,
-    always: false,
+    mode: "push",
     wake: "Hey AirHail",
     followUp: false,
     learn: false
   };
   async function readSettings() {
-    return { ...DEFAULTS, ...(await chrome.storage.local.get("settings")).settings };
+    const kept = (await chrome.storage.local.get("settings")).settings || {};
+    return { ...DEFAULTS, ...kept.always && !kept.mode ? { mode: "always" } : {}, ...kept };
   }
   function siteOf(url) {
     try {

@@ -9,6 +9,7 @@ Messages from the SDK (JSON text frames, plus binary frames of 16 kHz PCM audio)
                  (purpose "answer": a reply to a confirmation; comes back as `answer`)
     audio_end    {}                                 stop listening now (button released)
     result       {id, ok, data?, error?, declined?} the outcome of a call
+    used       {used}                              which saved ways of finding things worked, sent at once
     leaving      {}                                 another page is about to replace this one
     cancel       {}                                 stop the current command
     context      {context}                          the screen changed (between commands)
@@ -95,6 +96,9 @@ AUDIO_RATE = 32000                  # bytes per second of 16 kHz, 16-bit sound
 PAGE_LOAD = 15.0                    # seconds a command waits for the next page to connect
 
 
+# Dictating into a field: the words show up there to be read, so nothing is asked first.
+DICTATION = re.compile(r"\s*(please\s+)?(type|write|enter|fill|put|set|add|reply|search for|note)\b", re.I)
+STOP_LISTENING = re.compile(r"\s*(please\s+)?(stop|pause) listening[\s.!]*", re.I)
 WHAT_CAN_I_SAY = re.compile(r"(?:help(?: me)?|what (?:can|do) (?:i|you) (?:say|do)(?: here)?)[\s?.!]*", re.I)
 
 
@@ -178,6 +182,7 @@ class Session:
         self.audio_context: dict = {}
         self.audio_wake = False
         self.audio_answer = False
+        self.audio_continuous = False             # the mic stays open: quiet is not a failure
         self._finishing = False
         self._send_lock = asyncio.Lock()
 
@@ -436,6 +441,8 @@ class Session:
                 fut.set_result({"ok": bool(data.get("ok")), "data": data.get("data"),
                                 "error": data.get("error"),
                                 "declined": bool(data.get("declined"))})
+        elif kind == "used":
+            self.report_locators(data.get("used"))
         elif kind == "cancel":
             if self.run:
                 self.run.stop.set()
@@ -483,6 +490,7 @@ class Session:
         self.audio_context = data.get("context") or {}
         self.audio_answer = answer
         self.audio_wake = bool(data.get("wake")) and not answer
+        self.audio_continuous = bool(data.get("continuous")) and not answer
         self.utterance = Utterance(self.wake_transcriber if self.audio_wake else self.transcriber,
                                    "Yes. No. Yes, do it. No, cancel." if answer
                                    else self.wake_hint if self.audio_wake else self.hint,
@@ -537,7 +545,8 @@ class Session:
             self.utterance = None
         if not text:
             if not wake:
-                self.count(False, "unheard", voice=True)
+                if not self.audio_continuous:
+                    self.count(False, "unheard", voice=True)
                 await self.send({"type": "no_speech"})
             return
         if wake:
@@ -567,7 +576,7 @@ class Session:
         sure = getattr(text, "confidence", None)
         named, certain = await asyncio.get_running_loop().run_in_executor(
             SPEECH, fix_names, str(text), self.names, self.common)
-        ask = self.can_ask and not wake
+        ask = self.can_ask and not wake and not DICTATION.match(str(named))
         if certain or ask:                  # nobody to ask: leave a likely name as it was heard
             text = named
         text = tidy(str(text))
@@ -591,6 +600,10 @@ class Session:
             await self.send({"type": "error", "message": "busy with the last command"})
             return
         self.check_expiry()
+        if STOP_LISTENING.fullmatch(text):
+            await self.send({"type": "done", "ok": True, "say": "Okay, I've stopped listening.",
+                             "path": "none", "stop_listening": True})
+            return
         if WHAT_CAN_I_SAY.fullmatch(text.strip()):     # the page knows; nothing is counted or charged
             await self.send({"type": "done", "ok": True, "say": "Here's what you can say.",
                              "path": "none", "help": True})

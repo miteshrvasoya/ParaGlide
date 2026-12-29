@@ -26,7 +26,12 @@ choose **Switch on for this site**. The browser asks you to confirm.
 
 * **Alt+K** to type, **Alt+L** to talk, **Esc** to stop.
 * The first time you talk, a AirHail tab opens to allow the microphone.
-* Anything that seems to change data asks first.
+* Typing, saving, adding and updating happen straight away. Deleting, sending, posting, submitting,
+  connecting and account security ask first. Passwords are never filled.
+* **How to talk** (panel or options): push to talk, hands-free, keep listening (say "stop listening"
+  to end) or a wake word. The choice holds on every site that is on.
+* The layout of a public website is kept once for everyone: what two or more accounts have both seen
+  is shared, unless sharing is switched off under **My sites** in the portal.
 
 For a site to practise on, without any AirHail code, run
 `.\.venv\Scripts\python.exe examples\classic-app\app.py` and open http://127.0.0.1:8790/.
@@ -73,7 +78,7 @@ the server sends email). There you can also go back to an earlier version of wha
 ### My commands
 
 In the portal, **My commands** gives one phrase to a list of commands, such as "chase up {customer}".
-Each line runs as if you had said it, so changes still ask first. A business account's **Team
+Each line runs as if you had said it, so risky ones still ask first. A business account's **Team
 commands** work the same for everyone using its app.
 
 ### Commands from what was learned
@@ -81,7 +86,7 @@ commands** work the same for everyone using its app.
 On a site you have taught it, a signed-in browser can also go to a screen that no menu on the page
 leads to, set filters it hasn't seen in this browser, and press a button on another screen. It acts
 only when exactly one element fits, a button must still have the same name, a button that may change
-something asks first, and payments and trades are never pressed. Screens whose address needs an id
+that can't be taken back asks first, and payments and trades are never pressed. Screens whose address needs an id
 (`/orders/123`) or looks like it acts (`/logout`) are not opened directly.
 
 What is sent: the menu path, the names and kinds of fields and buttons, how to find each again, the

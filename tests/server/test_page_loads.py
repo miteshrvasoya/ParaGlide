@@ -108,20 +108,20 @@ def test_closing_the_page_ends_the_command():
 
 
 @pytest.mark.parametrize("label, asks", [
-    ("Save booking", True), ("Delete", True), ("Cancel invoice", True), ("Cancel", False),
-    ("Approve", True), ("रद्द करें", True), ("સાચવો", True), ("Next", False), ("Reset filters", False),
+    ("Save booking", False), ("Delete", True), ("Cancel invoice", True), ("Cancel", False),
+    ("Approve", True), ("रद्द करें", True), ("સાચવો", False), ("Send", True), ("Add item", False), ("Next", False), ("Reset filters", False),
     ("Open", False), ("Search", False)])
 def test_buttons_that_change_data_ask_first(label, asks):
     ctx = {"buttons": [{"ref": "b1", "label": label}]}
     assert needs_confirmation({}, ctx, "click", {"ref": "b1"}) is asks
 
 
-def test_switches_and_enter_ask_first():
-    ctx = {"fields": [{"ref": "f1", "label": "Emails", "type": "switch"},
+def test_typing_never_asks_and_only_security_switches_do():
+    ctx = {"fields": [{"ref": "f1", "label": "Two-factor sign in", "type": "switch"},
                       {"ref": "f2", "label": "Comment", "type": "text"},
                       {"ref": "f3", "label": "Find a task", "type": "text"}]}
     ask = lambda **a: needs_confirmation({}, ctx, "fill", a)  # noqa: E731
-    assert ask(ref="f1", value="on") and ask(ref="f2", value="x", enter=True)
+    assert ask(ref="f1", value="on") and not ask(ref="f2", value="x", enter=True)
     assert not ask(ref="f2", value="x") and not ask(ref="f3", value="x", enter=True)
 
 

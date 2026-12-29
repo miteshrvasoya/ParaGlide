@@ -61,7 +61,7 @@ def test_the_server_picks_the_product_not_the_browser():
         h = token(c)
         c.post("/v1/model/observations", json={"observations": [{**OBS, "product": "someone-elses"}]}, headers=h)
         apps = c.get("/portal/api/learned").json()["apps"]
-        assert [a["product"] for a in apps] == ["app-groww-in"] and apps[0]["private"] and apps[0]["screens"] == 1
+        assert [a["product"] for a in apps] == ["app-groww-in"] and not apps[0]["private"] and apps[0]["screens"] == 1
 
 
 def test_bad_hosts_and_junk_are_refused_not_crashed():
@@ -84,7 +84,7 @@ def test_two_customers_never_see_each_other():
         c.post("/portal/api/sign-up", json={**PERSON, "email": "b@other.example"})
         h2 = token(c)
         assert c.get("/portal/api/learned").json()["apps"] == []
-        assert c.get("/v1/model/app-groww-in", headers=h2).status_code == 404
+        assert not c.get("/v1/model/app-groww-in", headers=h2).json()["screens"]      # one person's sight isn't enough
 
 
 def test_the_manifest_is_cached_by_etag():

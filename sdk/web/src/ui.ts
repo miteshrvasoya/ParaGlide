@@ -129,7 +129,8 @@ export class Widget {
             <select class="mode" aria-label="Listening mode" ${opts.voice ? "" : "hidden"}>
               <option value="push">Push to talk</option>
               <option value="after-task">Hands-free</option>
-              ${opts.always ? '<option value="always">Always listening</option>' : ""}
+              <option value="continuous">Keep listening (no wake word)</option>
+              ${opts.always ? '<option value="always">Wake word, always listening</option>' : ""}
             </select></span></div>
           <div class="status"><span class="dot"></span><span class="text">Connecting...</span></div>
           <label class="wake" hidden>Wake words <input type="text" maxlength="200" placeholder="Hey Acme"></label>

@@ -17,7 +17,7 @@ class Clock:
 
 @pytest.fixture
 def store():
-    s = ModelStore(clock=Clock())
+    s = ModelStore(clock=Clock(), agree=3)
     s.add_product("groww", "Groww", ["groww.in", "*.groww.in"])
     yield s
     s.close()
@@ -49,7 +49,7 @@ def test_learning_builds_screens_and_elements_with_risk(store):
     assert r["accepted"] and r["screen"] == "stocks.user.watchlist"
     [screen] = store.view("groww", "w1")
     risks = {e["key"]: e["risk"] for e in screen["elements"]}
-    assert risks == {"field:sort-by": "safe", "button:add-to-watchlist": "confirm", "button:next": "safe"}
+    assert risks == {"field:sort-by": "safe", "button:add-to-watchlist": "safe", "button:next": "safe"}
     assert screen["group_path"] == "Stocks" and screen["columns"] == ["Name", "Price"]
 
 
@@ -86,8 +86,8 @@ def test_a_changed_screen_is_flagged_as_drift(store):
 
 
 def test_a_stricter_risk_always_wins(store):
-    store.ingest("w1", obs([el("button", "Save")]))
-    store.ingest("w1", obs([el("button", "Save")]), source="sdk")
+    store.ingest("w1", obs([el("button", "Delete")]))
+    store.ingest("w1", obs([el("button", "Delete")]), source="sdk")
     [e] = store.view("groww", "w1")[0]["elements"]
     assert e["risk"] == "confirm"
 
@@ -96,7 +96,7 @@ def test_money_buttons_are_blocked_and_never_become_actions_that_run(store):
     store.ingest("w1", obs([el("button", "Buy"), el("button", "Place order"), el("button", "Add to watchlist")]))
     m = store.compile_manifest("groww", "w1")
     risk = {a["title"]: a["risk"] for a in m["actions"]}
-    assert risk["Buy"] == "blocked" and risk["Place order"] == "blocked" and risk["Add to watchlist"] == "confirm"
+    assert risk["Buy"] == "blocked" and risk["Place order"] == "blocked" and risk["Add to watchlist"] == "safe"
 
 
 def test_secret_fields_never_reach_the_store(store):
@@ -156,9 +156,9 @@ def test_choice_lists_are_shared_only_when_identical(store):
     assert by["field:customer"]["options"] is None
 
 
-def test_sharing_is_off_until_chosen(store):
-    for i in range(4):
-        store.ingest(f"w{i}", obs(BASE))
+def test_switching_sharing_off_keeps_a_workspace_out(store):
+    assert store.sharing("w0") is True
+    agree(store, 4, share=False)
     assert store.sharing("w0") is False and store.promote("groww") == {"screens": 0, "elements": 0}
 
 
@@ -180,7 +180,7 @@ def test_private_products_are_never_shared(store):
 
 
 def test_shared_risk_is_the_strictest_of_those_who_agree(store):
-    for i, label in enumerate(["Save", "Save", "Save"]):
+    for i, label in enumerate(["Delete", "Delete", "Delete"]):
         store.set_sharing(f"w{i}", True)
         store.ingest(f"w{i}", obs([el("button", label)]))
     store.promote("groww")
@@ -295,4 +295,51 @@ def test_what_cannot_be_found_is_noted_once_and_cleared_when_found(store):
     store.forget_workspace("w1")
     with store.db.tx() as db:
         assert db.execute("SELECT count(*) FROM site_alerts").fetchone()[0] == 0
+
+
+def visit(store, who, elements, **kw):
+    """What the extension's upload does."""
+    product = store.product_for(who, "www.jobs.example")
+    r = store.ingest(who, {**obs(elements, **kw), "product": product, "host": "www.jobs.example"})
+    assert r["accepted"], r
+    store.promote(product, screen=r["screens"])
+    return product
+
+
+def test_a_website_is_kept_once_and_reaches_everyone_after_two_agree():
+    store = ModelStore(clock=Clock())
+    one = visit(store, "a", BASE)
+    assert store.view(one, "stranger") == []
+    assert visit(store, "b", BASE) == one and store.product_for("c", "jobs.example") == one
+    assert len(store.view(one, "stranger")[0]["elements"]) == 3
+    visit(store, "c", BASE)
+    with store.db.tx() as db:                                     # no copies of what everyone has
+        assert db.execute("SELECT count(*) FROM elements").fetchone()[0] == 3
+    assert store.summary("c")[0]["elements"] == 3 and len(store.view(one, "c")[0]["elements"]) == 3
+
+
+def test_a_change_to_the_site_replaces_what_is_shared():
+    store = ModelStore(clock=Clock())
+    product = visit(store, "a", BASE)
+    visit(store, "b", BASE)
+    new = BASE[:-1] + [el("button", "Brand new thing")]
+    for _ in range(3):
+        for who in ("a", "b"):
+            visit(store, who, new)
+    labels = {e["label"] for e in store.view(product, "stranger")[0]["elements"]}
+    assert "Brand new thing" in labels and BASE[-1]["label"] not in labels
+
+
+def test_screens_in_the_menu_are_known_before_they_are_opened():
+    store = ModelStore(clock=Clock())
+    menu = [{"url": "/jobs/saved", "title": "Saved jobs", "group": "Jobs"}]
+    product = visit(store, "a", BASE, menu=menu)
+    visit(store, "b", BASE, menu=menu)
+    assert "Saved jobs" in [s["title"] for s in store.view(product, "stranger")]
+
+
+def test_a_site_on_your_own_network_stays_yours():
+    store = ModelStore()
+    product = store.product_for("a", "erp.acme.internal")
+    assert store.product_for_host("erp.acme.internal", "b") is None and store.product_for_host("erp.acme.internal", "a") == product
 

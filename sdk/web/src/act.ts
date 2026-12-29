@@ -92,6 +92,8 @@ async function choose(el: HTMLElement, want: string): Promise<void> {
     if (!found && !input && i > 5 && options().length) break;
   }
   noteOptions(el);
+  // A box that only suggests, and has nothing to suggest, keeps what was typed.
+  if (!found && input && !options().length) { changed(input); return; }
   if (!found) {
     const names = options().map((o) => labelOf(o));
     if (input) { type(input, before || ""); changed(input); }

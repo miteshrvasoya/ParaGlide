@@ -5,7 +5,7 @@ const STEPS: [string, string][] = [
   ["Install the extension", "Install AirHail in Edge or Chrome, and set the voice server's address in its settings."],
   ["Sign it in", "On My sites press Get a code, and paste it into the extension's settings."],
   ["Switch a site on", "Open the site, click the AirHail button and choose Switch on for this site."],
-  ["Talk or type", "Alt+L to talk, Alt+K to type, Esc to stop. Anything that changes data asks first."],
+  ["Talk or type", "Alt+L to talk, Alt+K to type, Esc to stop. Deleting, sending, submitting and security changes ask first."],
 ];
 
 export default function MyHelp() {

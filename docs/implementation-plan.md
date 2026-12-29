@@ -31,7 +31,7 @@ detector and "did you say…?" are done. Git setup and the pilot are set aside f
 |---|---|
 | Page reading | tables (also ones built from `div`s), tabs, dialogs, home-made dropdowns, suggestions that load late, switches, radio buttons, unlabeled forms, shadow DOM, same-origin frames; hidden text is no longer sent |
 | Full page loads | a command goes on over page loads: "show me Asha's returned bookings" opens the screen, sets two filters and reads the answer |
-| Safety on undescribed pages | buttons that save, delete, approve and so on ask first and name the row; secret columns and card fields are left out |
+| Safety on undescribed pages | buttons that delete, send, approve and so on ask first and name the row; secret columns and card fields are left out |
 | Sample apps | React with client-side routing, and a classic app with full page loads. Neither tells AirHail anything about itself |
 | Tests | 14 in a real browser with a scripted model; 8 typed commands also worked with Gemini, in 4 to 14 s |
 | Learned filters | after one look at a screen, "show Asha's returned bookings" takes 0.4 s with no model (over two page loads); "only blocked tasks" went from 4.5 s to 0.5 s |
@@ -159,7 +159,7 @@ Rules that don't change:
 
 1. The app runs every call with the user's own login. AirHail never holds app credentials.
 2. Common commands stay instant, with no model.
-3. Anything that changes data needs a yes. Page text is treated as data, never as instructions.
+3. Anything that can't be taken back, that others see or that touches account security needs a yes (changed 29 December 2026; typing and saving don't). Page text is treated as data, never as instructions.
 4. No screenshots, passwords or card details leave the browser.
 5. Every feature works by typing as well as by voice.
 

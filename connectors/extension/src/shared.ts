@@ -1,12 +1,13 @@
 /** Shared by the extension's parts. */
 declare const chrome: any;
 
-export interface Settings { server: string; key: string; speak: boolean; always: boolean; wake: string; followUp: boolean; learn: boolean }
+export interface Settings { server: string; key: string; speak: boolean; mode: "push" | "after-task" | "continuous" | "always"; wake: string; followUp: boolean; learn: boolean }
 export const DEFAULTS: Settings = { server: "http://127.0.0.1:8780", key: "pk_local_dev", speak: true,
-  always: false, wake: "Hey AirHail", followUp: false, learn: false };
+  mode: "push", wake: "Hey AirHail", followUp: false, learn: false };
 
 export async function readSettings(): Promise<Settings> {
-  return { ...DEFAULTS, ...(await chrome.storage.local.get("settings")).settings };
+  const kept = (await chrome.storage.local.get("settings")).settings || {};
+  return { ...DEFAULTS, ...(kept.always && !kept.mode ? { mode: "always" } : {}), ...kept };
 }
 
 /** The server's address, or why it can't be used. */

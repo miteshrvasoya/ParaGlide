@@ -29,8 +29,9 @@ export default function Privacy() {
 
       <h2>Sharing</h2>
       <p>We don&apos;t sell your data. The speech and language model providers get what is described above, under their own terms.
-        Sharing how popular websites are laid out with other customers is <b>off unless you switch it on</b>, and then only what at least
-        three customers agree on is shared.</p>
+        If you use the browser extension with learning on, how public websites are laid out is shared with other customers
+        (<b>on unless you switch it off</b> under My sites), and only what at least two people have both seen. Sites on your own
+        network are never shared.</p>
 
       <h2>Your choices</h2>
       <ul>

@@ -22,11 +22,11 @@ function tryServer(s: Settings): Promise<string | undefined> {
 $("save").onclick = async () => {
   try {
     const s: Settings = { server: checkServer($("server").value), key: $("key").value.trim(), speak: $("speak").checked,
-      always: $("always").checked, wake: checkWake($("wake").value).join(", "), followUp: $("follow").checked,
+      mode: $<HTMLSelectElement>("mode").value as Settings["mode"], wake: checkWake($("wake").value).join(", "), followUp: $("follow").checked,
       learn: $("learn").checked };
-    if (s.always) {                                  // ask now, not in the middle of their work
+    if (s.mode === "always" || s.mode === "continuous") {                                  // ask now, not in the middle of their work
       try { (await navigator.mediaDevices.getUserMedia({ audio: true })).getTracks().forEach((t) => t.stop()); }
-      catch { throw new Error("Not saved: always listening needs the microphone. Allow it below first."); }
+      catch { throw new Error("Not saved: listening all the time needs the microphone. Allow it below first."); }
     }
     await chrome.storage.local.set({ settings: s });
     await send({ t: "restart" });
@@ -60,8 +60,8 @@ async function list(): Promise<void> {
 }
 
 readSettings().then((s) => { $("server").value = s.server; $("key").value = s.key; $("speak").checked = s.speak;
-  $("always").checked = s.always; $("wake").value = s.wake; $("follow").checked = s.followUp; $("learn").checked = s.learn;
-  for (const id of ["server", "key", "speak", "always", "wake", "follow", "learn", "save"]) $(id).disabled = false;      // not before, or typing is lost
+  $<HTMLSelectElement>("mode").value = s.mode; $("wake").value = s.wake; $("follow").checked = s.followUp; $("learn").checked = s.learn;
+  for (const id of ["server", "key", "speak", "mode", "wake", "follow", "learn", "save"]) $(id).disabled = false;      // not before, or typing is lost
 });
 async function signedIn(): Promise<void> {
   const { signedIn } = await send({ t: "learning" });

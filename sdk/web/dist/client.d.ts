@@ -113,6 +113,8 @@ export declare class AirHailClient {
     open(): void;
     /** Stop whatever is happening: listening, working, a question on screen. */
     cancel(): void;
+    /** The microphone stays on between commands. */
+    private staysOn;
     setMode(m: ListenMode): void;
     /** What starts a command in "always" mode: chosen here, or by the app. */
     wakeWords(): string[];

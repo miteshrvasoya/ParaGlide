@@ -31,7 +31,9 @@ by CI (Windows) or on a Windows computer.
 
 - Payments, transfers and trades are never run by voice.
 - English only for now.
-- Anything that changes data needs a yes from the person.
+- What can't be taken back, what others will see (send, post, delete, submit, connect) and account
+  security need a yes from the person. Typing, saving, adding and updating don't (owner's decision,
+  29 December 2026).
 - The repository is public: no keys, passwords, personal details or real customer data in it.
   Test data is made up.
 - Tests use a scripted model. A real one needs `GEMINI_API_KEY`; without it, say the check was not run.

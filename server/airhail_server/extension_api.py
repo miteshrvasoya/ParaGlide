@@ -185,6 +185,8 @@ def add_extension(app: FastAPI, model: ModelStore, who, again) -> None:
             raw = {**raw, "product": product}                  # the server decides the product, not the browser
             r = model.ingest(ws, raw)
             accepted += bool(r.get("accepted"))
+            if r.get("accepted") and model.sharing(ws):
+                model.promote(product, screen=r["screens"])
             dropped += r.get("dropped", [])
         return {"accepted": accepted, "dropped": dropped[:50]}
 

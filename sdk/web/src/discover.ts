@@ -17,7 +17,10 @@ export interface FoundScreen {
   link: HTMLAnchorElement;
 }
 
-const DEFAULT_SELECTOR = "nav a[href], aside a[href], [role=navigation] a[href], [data-pg-nav] a[href]";
+export const DEFAULT_SELECTOR = "nav a[href], aside a[href], [role=navigation] a[href], [data-pg-nav] a[href], "
+  + "[role=menubar] a[href], [role=menu] a[href], [role=tablist] a[href]";
+
+import { textOf } from "./dom";
 
 function text(el: Element | null | undefined): string {
   return (el?.textContent || "").replace(/\s+/g, " ").trim();
@@ -53,7 +56,9 @@ export function discoverScreens(selector?: string): FoundScreen[] {
     const href = a.getAttribute("href") || "";
     if (!href || href === "#" || href.startsWith("javascript:") || href.startsWith("mailto:")) return;
     if (a.origin && a.origin !== location.origin) return;       // external links aren't screens
-    const title = text(a) || a.getAttribute("aria-label") || a.title;
+    // What can be seen, without the badge: "3 Notifications" and "Messaging (12)" are one screen.
+    const title = (textOf(a, 80) || text(a) || a.getAttribute("aria-label") || a.title || "")
+      .replace(/\b\d+\+? new [a-z ]*notifications?\b|\(\d+\+?\)|^\d+\+? (?=\D)|(?<=\D) \d+\+?$/gi, "").replace(/\s+/g, " ").trim();
     if (!title || title.length > 60) return;
     const root = a.closest("nav, aside, [role=navigation], [data-pg-nav]");
     const group = groupOf(a, root);

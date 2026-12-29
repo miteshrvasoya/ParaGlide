@@ -172,7 +172,7 @@ def create_app(settings: Settings | None = None, llm=..., transcriber=..., log=p
     memory_of_phrases = Phrases(database, log) if settings.phrases else None
     mine = app.state.routines = Routines(database, log)
     add_dashboard(app, settings, stats, store)
-    model = app.state.model = ModelStore(database)
+    model = app.state.model = ModelStore(database, agree=settings.share_agree)
     mail = app.state.mail = Mail(settings, log)
     add_portal(app, settings, stats, store, model, mail, mine)
     app.add_middleware(CORSMiddleware, allow_origin_regex=r"chrome-extension://[a-p]{32}", allow_methods=["GET", "POST"],

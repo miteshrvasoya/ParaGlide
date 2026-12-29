@@ -5,13 +5,14 @@
     server: "http://127.0.0.1:8780",
     key: "pk_local_dev",
     speak: true,
-    always: false,
+    mode: "push",
     wake: "Hey AirHail",
     followUp: false,
     learn: false
   };
   async function readSettings() {
-    return { ...DEFAULTS, ...(await chrome.storage.local.get("settings")).settings };
+    const kept = (await chrome.storage.local.get("settings")).settings || {};
+    return { ...DEFAULTS, ...kept.always && !kept.mode ? { mode: "always" } : {}, ...kept };
   }
   function checkServer(text) {
     let u;
@@ -198,7 +199,7 @@
       }
       return;
     }
-    const { speak, always, wake, followUp, learn } = await readSettings();
+    const { speak, mode, wake, followUp, learn } = await readSettings();
     const learning = learn && !!await token();
     const tabKey = `kept|${port.sender.tab.id}|${site}`, siteKey = `kept|${site}`;
     const tab = (await chrome.storage.session.get(tabKey))[tabKey] || {};
@@ -206,7 +207,7 @@
     if (gone) return;
     page = { port, tab: port.sender.tab.id, site, state: "connecting" };
     pages.add(page);
-    port.postMessage({ t: "setup", speak, always, wake, followUp, tab, lasting, learn: learning });
+    port.postMessage({ t: "setup", speak, mode, wake, followUp, tab, lasting, learn: learning });
     waiting2.forEach((m) => onMessage(page, m));
   }
   function drop(p) {
@@ -234,6 +235,12 @@
         return;
       case "learn":
         return void learned(p, m.d);
+      case "pref":
+        return inTurn(async () => {
+          const value = String(m.d).slice(0, 200);
+          const ok = m.name === "wake" || m.name === "mode" && ["push", "after-task", "continuous", "always"].includes(value);
+          if (ok) await chrome.storage.local.set({ settings: { ...await readSettings(), [m.name]: value } });
+        });
       case "keep":
         return inTurn(async () => {
           if (!(await sites()).includes(p.site)) return;

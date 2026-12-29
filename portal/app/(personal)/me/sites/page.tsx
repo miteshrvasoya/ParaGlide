@@ -107,9 +107,9 @@ export default function MySites() {
       <Card title="3. Sharing">
         <div className="stack">
           <label className="check">
-            <input type="checkbox" checked={sharing} onChange={(e) => share(e.target.checked)} /> Help other AirHail customers by sharing how popular apps are laid out
+            <input type="checkbox" checked={sharing} onChange={(e) => share(e.target.checked)} /> Share how public websites are laid out, so nobody has to teach them twice
           </label>
-          <p className="small">Only the layout of a product, and only what at least three customers agree on, is ever shared. Your values, names, customers, rows and anything you type are never kept or shared. Sites AirHail doesn't know yet stay private to you. Turn this off and nothing from you counts toward sharing.</p>
+          <p className="small">Each website is kept once. Only what at least two people have both seen is shared, so what only you see stays yours. Your values, rows and anything you type are never kept or shared, and sites on your own network are never shared. Turn this off and nothing from you counts toward sharing; you still get what others share.</p>
         </div>
       </Card>
     </>

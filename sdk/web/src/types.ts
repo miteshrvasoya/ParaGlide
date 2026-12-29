@@ -113,7 +113,7 @@ export interface TaskOptions {
   handler: (params: Values, ctx: TaskProgress) => TaskResult | void | Promise<TaskResult | void>;
 }
 
-export type ListenMode = "push" | "after-task" | "always";
+export type ListenMode = "push" | "after-task" | "continuous" | "always";
 
 export interface InitOptions {
   /** Your AirHail server, e.g. "https://voice.example.com". */
@@ -139,6 +139,7 @@ export interface InitOptions {
    * How voice works:
    * - "push": listen when the mic button or talk shortcut is pressed (default)
    * - "after-task": also listen again after each command until there's silence
+   * - "continuous": the microphone stays on and every sentence is a command, until "stop listening"
    * - "always": keep listening; nothing is done unless a sentence starts with the wake word
    */
   listen?: ListenMode;

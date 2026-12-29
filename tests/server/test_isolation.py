@@ -39,7 +39,7 @@ def filled():
 
 
 TABLES = {"commands": "app", "screens": "workspace", "vocabulary": "workspace", "observations": "workspace",
-          "ext_tokens": "workspace", "workspaces": "id", "releases": "workspace", "locator_outcomes": "workspace", "products": "owner_workspace"}
+          "ext_tokens": "workspace", "workspaces": "id", "releases": "workspace", "locator_outcomes": "workspace"}
 
 
 @pytest.mark.parametrize("table,column", TABLES.items())

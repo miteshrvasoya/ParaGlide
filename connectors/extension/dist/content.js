@@ -572,6 +572,10 @@
       if (!found && !input && i > 5 && options().length) break;
     }
     noteOptions(el);
+    if (!found && input && !options().length) {
+      changed(input);
+      return;
+    }
     if (!found) {
       const names2 = options().map((o) => labelOf(o));
       if (input) {
@@ -1213,7 +1217,7 @@ registerProcessor("pg-capture", PgCapture);
   }
 
   // sdk/web/src/discover.ts
-  var DEFAULT_SELECTOR = "nav a[href], aside a[href], [role=navigation] a[href], [data-pg-nav] a[href]";
+  var DEFAULT_SELECTOR = "nav a[href], aside a[href], [role=navigation] a[href], [data-pg-nav] a[href], [role=menubar] a[href], [role=menu] a[href], [role=tablist] a[href]";
   function text(el) {
     return (el?.textContent || "").replace(/\s+/g, " ").trim();
   }
@@ -1241,7 +1245,7 @@ registerProcessor("pg-capture", PgCapture);
       const href = a.getAttribute("href") || "";
       if (!href || href === "#" || href.startsWith("javascript:") || href.startsWith("mailto:")) return;
       if (a.origin && a.origin !== location.origin) return;
-      const title = text(a) || a.getAttribute("aria-label") || a.title;
+      const title = (textOf(a, 80) || text(a) || a.getAttribute("aria-label") || a.title || "").replace(/\b\d+\+? new [a-z ]*notifications?\b|\(\d+\+?\)|^\d+\+? (?=\D)|(?<=\D) \d+\+?$/gi, "").replace(/\s+/g, " ").trim();
       if (!title || title.length > 60) return;
       const root = a.closest("nav, aside, [role=navigation], [data-pg-nav]");
       const group = groupOf(a, root);
@@ -1502,7 +1506,8 @@ registerProcessor("pg-capture", PgCapture);
             <select class="mode" aria-label="Listening mode" ${opts.voice ? "" : "hidden"}>
               <option value="push">Push to talk</option>
               <option value="after-task">Hands-free</option>
-              ${opts.always ? '<option value="always">Always listening</option>' : ""}
+              <option value="continuous">Keep listening (no wake word)</option>
+              ${opts.always ? '<option value="always">Wake word, always listening</option>' : ""}
             </select></span></div>
           <div class="status"><span class="dot"></span><span class="text">Connecting...</span></div>
           <label class="wake" hidden>Wake words <input type="text" maxlength="200" placeholder="Hey Acme"></label>
@@ -2037,7 +2042,7 @@ registerProcessor("pg-capture", PgCapture);
       /** What can be said, in the panel: first what fits the screen that is showing. */
       this.routines = [];
       this.onLook = () => {
-        if (this.mode !== "always" || !this.ready) return;
+        if (!this.staysOn() || !this.ready) return;
         if (document.hidden) {
           if (!this.opts.host && !navigator.locks) this.pause();
         } else if (this.held) this.claim();
@@ -2061,7 +2066,6 @@ registerProcessor("pg-capture", PgCapture);
       };
       if (!opts.server || !opts.key) throw new Error("AirHail.init needs { server, key }");
       this.mode = this.recall("mode") || opts.listen || "push";
-      if (opts.host && opts.listen !== "always" && this.mode === "always") this.mode = "push";
       this.voice = new Voice(opts.lang);
       const onChunk = (pcm) => {
         if (this.streaming && this.ws?.readyState === WebSocket.OPEN) this.ws.send(pcm);
@@ -2084,8 +2088,8 @@ registerProcessor("pg-capture", PgCapture);
             voice: true,
             shortcutHint: this.hint(),
             guarded: !!opts.host,
-            always: !opts.host || opts.listen === "always",
-            wake: opts.host || opts.wakeWordFixed ? void 0 : this.wakeWords().join(", ")
+            always: true,
+            wake: opts.wakeWordFixed ? void 0 : this.wakeWords().join(", ")
           }, {
             submit: (t) => this.run(t).catch(() => {
             }),
@@ -2588,7 +2592,11 @@ registerProcessor("pg-capture", PgCapture);
       this.voice.stop();
       if (this.widget?.confirming) this.widget.answerConfirm(false);
       this.setState("idle", "Stopped");
-      if (this.mode === "always") this.startWake();
+      if (this.staysOn()) this.startWake();
+    }
+    /** The microphone stays on between commands. */
+    staysOn() {
+      return this.mode === "always" || this.mode === "continuous";
     }
     setMode(m) {
       this.mode = m;
@@ -2596,7 +2604,7 @@ registerProcessor("pg-capture", PgCapture);
       this.widget?.setMode(m);
       this.stopMic();
       this.release?.();
-      if (m === "always") this.claim();
+      if (this.staysOn()) this.claim();
       else this.setState("idle", m === "after-task" ? "Hands-free: I listen again after each command" : "Press the mic to talk");
     }
     /** What starts a command in "always" mode: chosen here, or by the app. */
@@ -2610,7 +2618,7 @@ registerProcessor("pg-capture", PgCapture);
       this.keep("wake", own.join(",") || void 0, true);
       this.widget?.setWake(this.wakeWords().join(", "));
       if (this.ready) this.hello();
-      if (this.mode === "always" && this.state !== "thinking") {
+      if (this.staysOn() && this.state !== "thinking") {
         this.stopMic();
         this.claim();
       }
@@ -2669,7 +2677,7 @@ registerProcessor("pg-capture", PgCapture);
         this.listen(true);
         return;
       }
-      if (this.mode === "always") this.startWake();
+      if (this.staysOn()) this.startWake();
       else this.setState("idle", "Press the mic and say it again, or correct it here");
       this.widget?.suggest(text2);
     }
@@ -2691,7 +2699,7 @@ registerProcessor("pg-capture", PgCapture);
     }
     /** Another tab listens now. This one takes over again when the person looks at it. */
     pause() {
-      if (this.mode !== "always") {
+      if (!this.staysOn()) {
         if (this.state === "listening") this.cancel();
         return;
       }
@@ -2702,10 +2710,11 @@ registerProcessor("pg-capture", PgCapture);
     startWake() {
       if (this.held || !this.ready || this.closed) return;
       this.mic.start().then(() => {
-        if (this.held || this.mode !== "always") return this.stopMic();
+        if (this.held || !this.staysOn()) return this.stopMic();
         this.mic.muted = false;
         this.streaming = true;
-        this.send({ type: "audio_start", wake: true, context: readContext(this.activeScreen()) });
+        const wake = this.mode === "always";
+        this.send({ type: "audio_start", wake, continuous: !wake, context: readContext(this.activeScreen()) });
       }).catch((e) => {
         if (e?.name === "MicStopped") return;
         this.held = true;
@@ -2717,7 +2726,7 @@ registerProcessor("pg-capture", PgCapture);
       this.mic.stop();
     }
     afterSilence() {
-      if (this.mode === "always") return this.startWake();
+      if (this.staysOn()) return this.startWake();
       this.stopMic();
       this.setState("idle", this.autoListen ? "Stopped listening - press the mic to talk again" : "Didn't hear anything - try again");
     }
@@ -2773,12 +2782,15 @@ registerProcessor("pg-capture", PgCapture);
             if (!this.closed) this.learnHere();
           });
           this.setState("idle", m.stt ? void 0 : "Ready (type your commands)");
-          if (this.mode === "always") {
+          if (this.staysOn()) {
             if (!this.held || !document.hidden) this.claim();
-          } else if (this.mode === "after-task") this.setState("idle", "Hands-free: press the mic once to start");
+          } else if (this.mode === "after-task") {
+            if (this.opts.host && m.stt && !document.hidden) this.listen(true);
+            else this.setState("idle", "Hands-free: press the mic once to start");
+          }
           break;
         case "listening":
-          this.setState(m.wake ? "standby" : "listening", m.answer ? "Say yes or no" : m.wake ? `Say "${this.wakeWords()[0]}", then what you need` : void 0);
+          this.setState(m.wake ? "standby" : "listening", m.answer ? "Say yes or no" : m.wake ? `Say "${this.wakeWords()[0]}", then what you need` : this.mode === "continuous" ? 'Listening. Say "stop listening" to end' : void 0);
           break;
         case "level":
           break;
@@ -2831,8 +2843,8 @@ registerProcessor("pg-capture", PgCapture);
           if (m.code === "speech_busy" || m.code === "speech_failed") {
             this.stopMic();
             this.setState("idle", m.message);
-            if (this.mode === "always") window.setTimeout(() => {
-              if (this.ready && this.mode === "always" && !this.streaming) this.startWake();
+            if (this.staysOn()) window.setTimeout(() => {
+              if (this.ready && this.staysOn() && !this.streaming) this.startWake();
             }, 5e3);
             break;
           }
@@ -2859,14 +2871,18 @@ registerProcessor("pg-capture", PgCapture);
       this.waiting.shift()?.(o);
       this.emit("done", o);
       const wasVoice = this.fromVoice;
-      if (this.mode === "always") this.mic.muted = true;
+      if (this.staysOn()) this.mic.muted = true;
       this.setState("idle", o.ok ? "Done" : "Couldn't do that");
       if (wasVoice) await this.speak(o.say);
       this.mic.muted = false;
+      if (o.stop_listening) {
+        this.setMode("push");
+        return;
+      }
       if (this.state !== "idle") return;
       if (wasVoice && !this.cancelled && (this.mode === "after-task" || this.mode === "always" && this.opts.followUp)) {
         this.listen(true);
-      } else if (this.mode === "always") this.startWake();
+      } else if (this.staysOn()) this.startWake();
     }
     // -- running calls inside the app -------------------------------------------
     activeScreen() {
@@ -2933,6 +2949,9 @@ registerProcessor("pg-capture", PgCapture);
       try {
         const done = await this.opts.host?.run?.(call, (q) => this.ask(q));
         if (done) {
+          const { used } = done;
+          if (used?.length) this.send({ type: "used", used });
+          delete done.used;
           if (tool !== "navigate" && tool !== "look") this.undoer.never();
           const context = (await this.after()).data.context;
           return { ...done, data: { context, ...done.ok || done.declined ? {} : { problem: done.error } } };
@@ -3138,12 +3157,17 @@ registerProcessor("pg-capture", PgCapture);
       elements2.push({ kind: "button", label: b.label, role: roleOf(el), locators: locators(el, b.label) });
     }
     const here = pathKey(location.href);
-    const menu = discoverScreens().find((s) => {
+    const screens = discoverScreens(`${DEFAULT_SELECTOR}, header a[href]`);
+    const menu = screens.find((s) => {
       try {
         return pathKey(new URL(s.href, location.href).href) === here;
       } catch {
         return false;
       }
+    });
+    const leads = screens.filter((s) => s !== menu).slice(0, 40).map((s) => {
+      const u = new URL(s.href, location.href);
+      return { url: u.pathname + (/^#!?\//.test(u.hash) ? u.hash.split("?")[0] : ""), title: s.title, group: s.group };
     });
     const title = menu?.title || clean(ctx.title || document.title, 80);
     const tables = (ctx.tables || []).map((t) => ({ columns: t.columns }));
@@ -3155,14 +3179,16 @@ registerProcessor("pg-capture", PgCapture);
       kind: tables.length ? "list" : (ctx.fields || []).length > 3 ? "form" : "other",
       nav_path: menu ? [menu.group, menu.title].filter(Boolean) : title ? [title] : [],
       elements: elements2,
-      tables
+      tables,
+      menu: leads
     };
   }
   function fingerprint(o) {
     const parts = [
       o.url.split("?")[0],
       ...o.elements.map((e) => `${e.kind}|${e.label}|${e.type || ""}`).sort(),
-      ...o.tables.flatMap((t) => t.columns)
+      ...o.tables.flatMap((t) => t.columns),
+      ...(o.menu || []).map((m) => m.title)
     ];
     let h = 5381;
     for (const c of parts.join("\n")) h = (h << 5) + h + c.charCodeAt(0) | 0;
@@ -3507,6 +3533,10 @@ button{font:inherit;padding:5px 12px;border-radius:8px;border:1px solid #cbd5e1;
         const kept = long ? lasting : tab;
         if (value) kept[name] = value;
         else delete kept[name];
+        if (name === "mode" || name === "wake") {
+          if (value) post({ t: "pref", name, d: value });
+          return;
+        }
         post({ t: "keep", name, d: value, lasting: long });
       }
     };
@@ -3520,12 +3550,14 @@ button{font:inherit;padding:5px 12px;border-radius:8px;border:1px solid #cbd5e1;
             return;
           }
           ({ tab, lasting } = m);
+          tab.mode = m.mode;
+          delete lasting.wake;
           pg = new AirHailClient({
             server: "extension",
             key: "extension",
             host,
             speak: m.speak,
-            listen: m.always ? "always" : "push",
+            listen: m.mode,
             wakeWord: String(m.wake).split(",").map((w) => w.trim()),
             followUp: m.followUp,
             app: { name: document.title.slice(0, 80) || location.hostname, description: `the website ${location.hostname}` },
@@ -3578,15 +3610,21 @@ button{font:inherit;padding:5px 12px;border-radius:8px;border:1px solid #cbd5e1;
       const o = observe();
       if (!o) return;
       guiding?.saw();
-      if (!o.elements.length) return;
+      if (!o.elements.length && !o.menu.length) return;
       const f = fingerprint(o);
       if (sent.has(f)) return;
       sent.add(f);
       post({ t: "learn", d: o });
     }
+    let since = 0;
     const soon = () => {
+      const now = Date.now();
+      since ||= now;
       clearTimeout(later);
-      later = window.setTimeout(look, 1500);
+      later = window.setTimeout(() => {
+        since = 0;
+        look();
+      }, Math.max(0, Math.min(1500, since + 6e3 - now)));
     };
     function startLearning() {
       if (learning) return;
@@ -3600,11 +3638,12 @@ button{font:inherit;padding:5px 12px;border-radius:8px;border:1px solid #cbd5e1;
       learning?.disconnect();
       learning = void 0;
       clearTimeout(later);
+      since = 0;
       window.removeEventListener("popstate", soon);
       window.removeEventListener("hashchange", soon);
     }
     const onHide = () => {
-      if (document.hidden && pg?.state === "listening") pg.cancel();
+      if (document.hidden && (pg?.state === "listening" || pg?.state === "standby")) pg.pause();
     };
     document.addEventListener("visibilitychange", onHide);
     ping = window.setInterval(() => post({ t: "ping" }), 2e4);

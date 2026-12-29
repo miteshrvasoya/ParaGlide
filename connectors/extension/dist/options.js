@@ -5,13 +5,14 @@
     server: "http://127.0.0.1:8780",
     key: "pk_local_dev",
     speak: true,
-    always: false,
+    mode: "push",
     wake: "Hey AirHail",
     followUp: false,
     learn: false
   };
   async function readSettings() {
-    return { ...DEFAULTS, ...(await chrome.storage.local.get("settings")).settings };
+    const kept = (await chrome.storage.local.get("settings")).settings || {};
+    return { ...DEFAULTS, ...kept.always && !kept.mode ? { mode: "always" } : {}, ...kept };
   }
   function checkServer(text) {
     let u;
@@ -65,16 +66,16 @@
         server: checkServer($("server").value),
         key: $("key").value.trim(),
         speak: $("speak").checked,
-        always: $("always").checked,
+        mode: $("mode").value,
         wake: checkWake($("wake").value).join(", "),
         followUp: $("follow").checked,
         learn: $("learn").checked
       };
-      if (s.always) {
+      if (s.mode === "always" || s.mode === "continuous") {
         try {
           (await navigator.mediaDevices.getUserMedia({ audio: true })).getTracks().forEach((t) => t.stop());
         } catch {
-          throw new Error("Not saved: always listening needs the microphone. Allow it below first.");
+          throw new Error("Not saved: listening all the time needs the microphone. Allow it below first.");
         }
       }
       await chrome.storage.local.set({ settings: s });
@@ -113,11 +114,11 @@
     $("server").value = s.server;
     $("key").value = s.key;
     $("speak").checked = s.speak;
-    $("always").checked = s.always;
+    $("mode").value = s.mode;
     $("wake").value = s.wake;
     $("follow").checked = s.followUp;
     $("learn").checked = s.learn;
-    for (const id of ["server", "key", "speak", "always", "wake", "follow", "learn", "save"]) $(id).disabled = false;
+    for (const id of ["server", "key", "speak", "mode", "wake", "follow", "learn", "save"]) $(id).disabled = false;
   });
   async function signedIn() {
     const { signedIn: signedIn2 } = await send({ t: "learning" });

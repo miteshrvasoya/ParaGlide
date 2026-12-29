@@ -5,21 +5,27 @@
 <label>Address<input id="server" type="text" disabled spellcheck="false"></label>
 <label>Key<input id="key" type="text" disabled spellcheck="false"></label>
 <label><input id="speak" type="checkbox" disabled> Read answers aloud after spoken commands</label>
-<h2>Wake word</h2>
-<label><input id="always" type="checkbox" disabled> Always listen, and act only after a wake word</label>
+<h2>How to talk</h2>
+<label>On every site that is on
+<select id="mode" disabled>
+<option value="push">Push to talk: press the mic for each command</option>
+<option value="after-task">Hands-free: listen again after each command, until it is quiet</option>
+<option value="continuous">Keep listening: every sentence is a command, until you say "stop listening"</option>
+<option value="always">Wake word: always listen, act only after the wake word</option>
+</select></label>
 <label>Wake words, separated by commas<input id="wake" type="text" disabled spellcheck="false" maxlength="200"></label>
 <p class="small">Two words work best, such as <b>Hey RX</b> or Hey and a name. Then say the command in the same breath: "Hey RX, open sales bills".</p>
 <label><input id="follow" type="checkbox" disabled> After a command, listen a few seconds more without the wake word</label>
 <button id="save" class="main" disabled>Save and check</button> <span id="saved" role="status"></span>
 <h2>Learning your apps</h2>
-<p>AirHail can learn how the sites you switched on are laid out (the menus, fields and buttons, never what is in them) so voice commands work on them. It never keeps field values, table rows or passwords, and it never presses anything while learning. Nothing is shared with other customers unless you switch sharing on in the portal.</p>
+<p>AirHail can learn how the sites you switched on are laid out (the menus, fields and buttons, never what is in them) so voice commands work on them. It never keeps field values, table rows or passwords, and it never presses anything while learning. The layout of public websites is shared with other AirHail users, so they don't have to teach it again: only what two or more people have both seen. You can switch sharing off under My sites in the portal.</p>
 <label><input id="learn" type="checkbox" disabled> Learn the sites that are on</label>
 <p id="learnstate" role="status"></p>
 <p>To sign this browser in, open the portal, sign in as a <b>customer</b>, choose <b>My sites</b>, press <b>Get a code</b>, and paste it here.</p>
 <label>Code from the portal<input id="code" type="text" spellcheck="false" maxlength="64" autocomplete="off"></label>
 <button id="connect">Sign this browser in</button> <button id="signout" hidden>Sign out</button> <span id="connected" role="status"></span>
 <h2>Microphone</h2>
-<p>You allow it once, for AirHail. Websites don't get it. It is on after you press the mic, right after a command in hands-free mode, and all the time on sites that are on if you chose to always listen. What is said then goes to your voice server, which ignores it unless it starts with a wake word.</p>
+<p>You allow it once, for AirHail. Websites don't get it. It is on after you press the mic, right after a command in hands-free mode, and all the time on the site you are looking at if you chose to keep listening. What is said then goes to your voice server. With a wake word, it ignores what doesn't start with it; without one, everything said is taken as a command.</p>
 <button id="allow">Allow the microphone</button> <span id="heard" role="status"></span>
 <h2>Sites that are on</h2>
 <p id="none">None yet. Open a site and click the AirHail button in the toolbar.</p><ul id="sites"></ul>

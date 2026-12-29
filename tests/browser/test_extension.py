@@ -320,7 +320,7 @@ def test_always_listening_with_a_wake_word(world, monkeypatch):
     home = world.home
 
     def save(always, wake="Hey RX"):
-        home.set_checked("#always", always)
+        home.select_option("#mode", "always" if always else "push")
         home.fill("#wake", wake)
         home.evaluate("document.querySelector('#saved').textContent = ''")
         home.click("#save")
@@ -506,6 +506,24 @@ def test_learning_an_app_sends_structure_and_never_values(world):
     assert world.ask(t="learning") == {"signedIn": False}
 
 
+def test_keep_listening_needs_no_wake_word_and_is_the_choice_on_every_site(world):
+    """Chosen once, it holds on the sites that are on; "stop listening" ends it everywhere."""
+    keep = """async mode => { const s = (await chrome.storage.local.get('settings')).settings || {};
+        await chrome.storage.local.set({settings: {...s, mode}}); }"""
+    try:
+        world.home.evaluate(keep, "continuous")
+        assert world.ask(t="enable", site=world.classic) == {}
+        page = world.open(world.classic + "/bookings")
+        world.until(page, "stop listening")                     # the mic is on, with no press
+        page.keyboard.press("Alt+k")
+        page.keyboard.type("stop listening")
+        page.keyboard.press("Enter")
+        wait(world.home, "async () => (await chrome.storage.local.get('settings')).settings.mode === 'push'")
+    finally:
+        world.home.evaluate(keep, "push")
+        world.ask(t="restart")
+
+
 def test_learn_this_app_lists_what_is_left_to_open(world):
     """The guide counts the screens opened and goes on across page loads; Done takes it away."""
     import requests
@@ -550,17 +568,19 @@ def test_commands_run_from_what_was_learned(world):
         await chrome.storage.local.set({settings: {...s, learn: true}}); }""")
     world.ask(t="restart")
 
-    def screens():
-        apps = me.get(world.server + "/portal/api/learned").json()["apps"]
-        return apps[0]["screens"] if apps else 0
+    def read(key):                                             # opened and read, not only named in a menu
+        with world.app.state.database.tx() as db:
+            return db.execute("SELECT count(*) FROM elements e JOIN screens s ON s.id=e.screen_id WHERE s.key=%s "
+                              "AND s.workspace=(SELECT workspace FROM ext_tokens ORDER BY created DESC LIMIT 1)",
+                              (key,)).fetchone()[0]
 
     page = world.on(world.classic, "/bookings")
-    for count, path in enumerate(("/bookings", "/bookings/new"), 1):
+    for path in ("/bookings", "/bookings/new"):
         page.goto(world.classic + path)
         end = time.time() + 15
-        while time.time() < end and screens() < count:
+        while time.time() < end and not read(path.strip("/").replace("/", ".")):
             time.sleep(0.3)
-        assert screens() >= count, path
+        assert read(path.strip("/").replace("/", ".")), path
 
     world.ask(t="disable", site=world.classic)                 # what this browser remembered is gone
     page.close()
@@ -582,23 +602,15 @@ def test_commands_run_from_what_was_learned(world):
     world.say(page, "take me to where bookings are made", step(lambda s: new, done=True))
     page.wait_for_url("**/bookings/new")
 
-    # A button on that screen, asked for from elsewhere: it asks first, on the new page.
+    # A button on that screen, asked for from elsewhere: it is pressed on the new page.
     def rows():
         import re
         return int(re.search(r"(\d+) bookings", requests.get(world.classic + "/").text).group(1))
     before = rows()
     save = {"tool": "action", "args": {"name": "learned.bookings.new.save-booking"}}
-    for answer in ("No", "Yes, do it"):
-        home()
-        world.say(page, "get that booking stored", step(lambda s: save, done=True))
-        page.wait_for_url("**/bookings/new")
-        world.until(page, 'Press "Save booking"?')
-        assert rows() == before
-        world.press(page, answer)
-        if answer == "No":
-            page.wait_for_timeout(1500)
-            assert rows() == before
-    page.wait_for_url("**/bookings?msg=*")
+    home()
+    world.say(page, "get that booking stored", step(lambda s: save, done=True))
+    page.wait_for_url("**/bookings?msg=*")                      # saving isn't asked about
     assert rows() == before + 1
     with world.app.state.database.tx() as db:
         assert db.execute("SELECT count(*) FROM locator_outcomes WHERE worked > 0").fetchone()[0] >= 1

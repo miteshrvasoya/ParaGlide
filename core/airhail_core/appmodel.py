@@ -35,6 +35,7 @@ MAX_LABEL = 80
 MAX_OPTION = 40
 MAX_LOCATORS = 5
 MAX_PATH = 6
+MAX_MENU = 40                       # screens the menu leads to, noted before they are opened
 
 # -- what counts as data -----------------------------------------------------------------------
 EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[a-z]{2,}", re.I)
@@ -74,20 +75,38 @@ def _segment(seg: str) -> str:
     return seg
 
 
+# The segment after one of these names somebody: "/in/asha-verma", "/users/ravi".
+PEOPLE = {"in", "u", "users", "profile", "profiles", "people", "member", "members"}
+NOT_NAMES = {"me", "new", "edit", "list", "all", "search", "settings", "profile", "home", "account"}
+
+
+def _path(segments: list[str]) -> list[str]:
+    out, before = [], ""
+    for s in segments:
+        if _segment(s) != s:
+            out.append(_segment(s))
+        elif s.startswith("@") or before in PEOPLE and s.lower() not in NOT_NAMES:
+            out.append("{who}")
+        else:
+            out.append(s)
+        before = s.lower()
+    return out
+
+
 def route_pattern(url: str) -> str:
     """"/orders/4521?status=open#/tab" -> "/orders/{id}" (the query's values are dropped, and a
     hash that is a route, as in "#/invoices/7", is kept as part of the route)."""
     u = urlsplit(url or "")
-    path = "/" + "/".join(_segment(s) for s in u.path.split("/") if s)
+    path = "/" + "/".join(_path([s for s in u.path.split("/") if s]))
     if re.match(r"^!?/", u.fragment or ""):
         frag = u.fragment.lstrip("#!").split("?")[0]
-        path += "#/" + "/".join(_segment(s) for s in frag.split("/") if s)
+        path += "#/" + "/".join(_path([s for s in frag.split("/") if s]))
     return path[:200]
 
 
 def screen_key(route: str) -> str:
     """"/stocks/user/{id}/watchlist" -> "stocks.user.id.watchlist"; the root is "home"."""
-    parts = [slug(p.replace("{id}", "id")) for p in re.split(r"[/#]+", route or "") if p]
+    parts = [slug(p.replace("{id}", "id").replace("{who}", "who")) for p in re.split(r"[/#]+", route or "") if p]
     return ".".join(p for p in parts if p)[:120] or "home"
 
 
@@ -103,20 +122,13 @@ def query_names(url: str) -> list[str]:
 
 
 # -- risk -------------------------------------------------------------------------------------
-HARMLESS = re.compile(r"^(next|previous|prev|back|close|dismiss|show|view|open|filter|filters|apply|reset|clear|"
-                      r"refresh|sort|expand|collapse|more|less|details|go|ok|search|find|download|print|export)\b", re.I)
-
-
 def risk_of(kind: str, label: str, name: str = "") -> str:
     """safe, confirm or blocked. Fields and links only look; a button must earn "safe"."""
     if safety.is_money_action(label, name) or (kind == "button" and safety.is_money_button(label)):
         return "blocked"
     if kind != "button":
         return "safe"
-    if safety.looks_things_up(label) or (HARMLESS.match(label or "") and not safety.changes_data(label)
-                                         and not safety.is_risky(label)):
-        return "safe"
-    return "confirm"                                # unknown or changing: ask first
+    return "confirm" if safety.needs_yes(label) else "safe"
 
 
 # -- sanitizing --------------------------------------------------------------------------------
@@ -217,6 +229,17 @@ def sanitize_observation(raw: Any) -> tuple[dict | None, list[tuple[str, str]]]:
         title = ""
     path = [words(p, 40) for p in (raw.get("nav_path") or [])[:MAX_PATH] if isinstance(p, str)]
     path = [p for p in path if p and not data_like(p)]
+    if "{who}" in route:                            # the title of somebody's page is their name
+        title, path = "", []
+    menu, listed = [], {route}
+    for m in (raw.get("menu") or [])[:MAX_MENU * 2]:
+        if not (isinstance(m, dict) and isinstance(m.get("url"), str) and len(menu) < MAX_MENU):
+            continue
+        to, name, group = route_pattern(m["url"]), words(m.get("title"), 40), words(m.get("group"), 40)
+        if to in listed or "{" in to or not name or data_like(name) or data_like(group):
+            continue
+        listed.add(to)
+        menu.append({"route": to, "key": screen_key(to), "title": name, "group": group})
     elements, seen = [], set()
     for e in (raw.get("elements") or [])[:MAX_ELEMENTS]:
         clean = _element(e, report)
@@ -232,7 +255,7 @@ def sanitize_observation(raw: Any) -> tuple[dict | None, list[tuple[str, str]]]:
             tables.append({"columns": [c for c in cols if c and not data_like(c)]})
     clean_obs = {"v": VERSION, "product": product, "host": words(raw.get("host"), 100).lower(), "route": route,
                  "key": screen_key(route), "title": title, "kind": raw.get("kind") if raw.get("kind") in SCREEN_KINDS else "other",
-                 "nav_path": path, "filters": query_names(raw["url"]), "elements": elements, "tables": tables}
+                 "nav_path": path, "filters": query_names(raw["url"]), "elements": elements, "tables": tables, "menu": menu}
     clean_obs["signature"] = signature(clean_obs)
     return clean_obs, report
 

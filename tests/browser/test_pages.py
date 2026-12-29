@@ -204,7 +204,7 @@ def test_classic_create(open_page, site):
     command(page, site[0], "book a ladder for Dev until new year",
             step(fill("Customer", "dev"), fill("Tool", "Ladder"), fill("Return on", "2027-01-01"),
                  fill("Pay by", "card"), click("Save booking")),
-            step(done=True), answer=True)
+            step(done=True))                                     # saving isn't asked about
     assert "saved" in site[0].seen[-1]
     row = page.locator(".data tr").nth(1).inner_text()
     assert "Dev Malik" in row and "Ladder" in row and "2027-01-01" in row
@@ -262,7 +262,7 @@ def test_react_dialog_with_late_suggestions(open_page, site):
     command(page, site[0], "fill it in",
             step(fill("Title", "Fix icons"), fill("Owner", "priya"), fill("Status", "In progress"),
                  fill("Urgent", "on"), click("Save task")),
-            step(done=True), answer=True)
+            step(done=True))
     assert look(page)["tables"][0]["rows"][0][:4] == ["T-119", "Fix icons", "Priya Nair", "In progress"]
 
 
@@ -282,10 +282,22 @@ def test_react_settings(open_page, site):
     assert "hunter2" not in text and "Hidden Lane" not in text
     assert next(b for b in c["buttons"] if b["label"] == "Profile")["state"] == "selected"
     command(page, site[0], "daily mails please", step(click("Notifications")),
-            step(fill("Email me every day", "on")), step(done=True), answer=True)
+            step(fill("Email me every day", "on")), step(done=True))
     assert page.get_by_role("switch").get_attribute("aria-checked") == "true"
     command(page, site[0], "the mood is great", step(click("Team")), step(click("Great")), step(done=True))
     assert "Mood is Great" in look(page)["text"]                                 # shadow root
+
+
+def test_a_rich_text_box_takes_what_is_dictated(open_page, site):
+    """A box that is no input at all, as post and message editors are."""
+    page = open_page("/classic/bookings")
+    page.evaluate("""() => { const d = document.createElement('div'); d.contentEditable = 'true';
+        d.setAttribute('role', 'textbox'); d.setAttribute('aria-label', 'What do you want to talk about?');
+        d.style.minHeight = '40px'; document.body.prepend(d);
+        d.addEventListener('input', () => window.heard = d.innerText); }""")
+    command(page, site[0], "write hello team, we shipped it today",
+            step(fill("What do you want to talk about?", "Hello team, we shipped it today.")), step(done=True))
+    assert page.evaluate("window.heard") == "Hello team, we shipped it today."
 
 
 # -- Acme Books: registered screens still win --------------------------------------

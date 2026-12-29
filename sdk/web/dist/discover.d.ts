@@ -15,4 +15,5 @@ export interface FoundScreen {
     href: string;
     link: HTMLAnchorElement;
 }
+export declare const DEFAULT_SELECTOR: string;
 export declare function discoverScreens(selector?: string): FoundScreen[];

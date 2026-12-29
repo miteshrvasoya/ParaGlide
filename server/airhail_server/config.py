@@ -84,6 +84,7 @@ class Settings:
     stats_text: bool = False            # also keep the words of commands that failed
     keep_unmet: set = field(default_factory=set)    # apps whose admin keeps the words of requests nothing could do
     phrases: bool = True                # a phrase that worked runs without the model next time
+    share_agree: int = 2                # accounts that must see the same thing before it is shared
     smtp_url: str = ""                  # see mail.py
     mail_from: str = ""
     public_url: str = ""
@@ -116,6 +117,7 @@ class Settings:
         s.max_message_kb = int(os.environ.get("AIRHAIL_MAX_MESSAGE_KB") or s.max_message_kb)
         s.stats_text = os.environ.get("AIRHAIL_STATS_TEXT", "") == "1"
         s.phrases = os.environ.get("AIRHAIL_PHRASES", "1") != "0"
+        s.share_agree = int(os.environ.get("AIRHAIL_SHARE_AGREE") or s.share_agree)
         s.smtp_url = os.environ.get("AIRHAIL_SMTP_URL", "").strip()
         s.mail_from = os.environ.get("AIRHAIL_MAIL_FROM", "").strip()
         s.public_url = os.environ.get("AIRHAIL_PUBLIC_URL", "").strip()

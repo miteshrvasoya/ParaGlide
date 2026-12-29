@@ -18,7 +18,7 @@ RISKY_ROUTE = re.compile(r"log-?out|sign-?out|delete|remove|destroy|cancel|appro
 
 def usable(route: str) -> bool:
     """A route that can be opened: no id to fill in, and nothing that acts by being visited."""
-    return (route.startswith("/") and not route.startswith("//") and "{id}" not in route
+    return (route.startswith("/") and not route.startswith("//") and "{" not in route
             and not RISKY_ROUTE.search(route))
 
 

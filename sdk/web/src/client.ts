@@ -97,7 +97,6 @@ export class AirHailClient {
   constructor(private opts: InitOptions) {
     if (!opts.server || !opts.key) throw new Error("AirHail.init needs { server, key }");
     this.mode = (this.recall("mode") as ListenMode) || opts.listen || "push";
-    if (opts.host && opts.listen !== "always" && this.mode === "always") this.mode = "push";
     this.voice = new Voice(opts.lang);
     const onChunk = (pcm: ArrayBuffer) => {
       if (this.streaming && this.ws?.readyState === WebSocket.OPEN) this.ws.send(pcm);
@@ -115,8 +114,8 @@ export class AirHailClient {
           appName: this.opts.app?.name || document.title || "Voice", position: cfg.position || "bottom-right",
           accent: cfg.accent || "#2563eb", examples: this.opts.examples || [], mode: this.mode,
           voice: true, shortcutHint: this.hint(), guarded: !!opts.host,
-          always: !opts.host || opts.listen === "always",
-          wake: opts.host || opts.wakeWordFixed ? undefined : this.wakeWords().join(", "),
+          always: true,
+          wake: opts.wakeWordFixed ? undefined : this.wakeWords().join(", "),
         }, {
           submit: (t) => this.run(t).catch(() => {}),
           mic: () => this.toggleListening(),
@@ -584,7 +583,12 @@ export class AirHailClient {
     this.voice.stop();
     if (this.widget?.confirming) this.widget.answerConfirm(false);
     this.setState("idle", "Stopped");
-    if (this.mode === "always") this.startWake();
+    if (this.staysOn()) this.startWake();
+  }
+
+  /** The microphone stays on between commands. */
+  private staysOn(): boolean {
+    return this.mode === "always" || this.mode === "continuous";
   }
 
   setMode(m: ListenMode): void {
@@ -593,7 +597,7 @@ export class AirHailClient {
     this.widget?.setMode(m);
     this.stopMic();
     this.release?.();
-    if (m === "always") this.claim();
+    if (this.staysOn()) this.claim();
     else this.setState("idle", m === "after-task" ? "Hands-free: I listen again after each command"
       : "Press the mic to talk");
   }
@@ -611,7 +615,7 @@ export class AirHailClient {
     this.keep("wake", own.join(",") || undefined, true);
     this.widget?.setWake(this.wakeWords().join(", "));
     if (this.ready) this.hello();
-    if (this.mode === "always" && this.state !== "thinking") { this.stopMic(); this.claim(); }
+    if (this.staysOn() && this.state !== "thinking") { this.stopMic(); this.claim(); }
   }
 
   // -- voice ------------------------------------------------------------------
@@ -663,7 +667,7 @@ export class AirHailClient {
     if (yes) { this.command(text, true).catch(() => {}); return; }
     this.send({ type: "misheard" });
     if (this.mode === "after-task") { this.listen(true); return; }
-    if (this.mode === "always") this.startWake();
+    if (this.staysOn()) this.startWake();
     else this.setState("idle", "Press the mic and say it again, or correct it here");
     this.widget?.suggest(text);
   }
@@ -684,24 +688,25 @@ export class AirHailClient {
 
   /** Another tab listens now. This one takes over again when the person looks at it. */
   pause(): void {
-    if (this.mode !== "always") { if (this.state === "listening") this.cancel(); return; }
+    if (!this.staysOn()) { if (this.state === "listening") this.cancel(); return; }
     this.held = true;
     this.stopMic();
     if (this.state !== "thinking") this.setState("idle", "Listening in another tab. Click here to use this one");
   }
 
   private onLook = (): void => {
-    if (this.mode !== "always" || !this.ready) return;
+    if (!this.staysOn() || !this.ready) return;
     if (document.hidden) { if (!this.opts.host && !navigator.locks) this.pause(); } else if (this.held) this.claim();
   };
 
   private startWake(): void {
     if (this.held || !this.ready || this.closed) return;
     this.mic.start().then(() => {
-      if (this.held || this.mode !== "always") return this.stopMic();
+      if (this.held || !this.staysOn()) return this.stopMic();
       this.mic.muted = false;
       this.streaming = true;
-      this.send({ type: "audio_start", wake: true, context: readContext(this.activeScreen()) });
+      const wake = this.mode === "always";
+      this.send({ type: "audio_start", wake, continuous: !wake, context: readContext(this.activeScreen()) });
     }).catch((e) => {
       if (e?.name === "MicStopped") return;
       this.held = true;                              // tries again when the person comes back
@@ -715,7 +720,7 @@ export class AirHailClient {
   }
 
   private afterSilence(): void {
-    if (this.mode === "always") return this.startWake();
+    if (this.staysOn()) return this.startWake();
     this.stopMic();
     this.setState("idle", this.autoListen ? "Stopped listening - press the mic to talk again"
       : "Didn't hear anything - try again");
@@ -761,12 +766,17 @@ export class AirHailClient {
         }
         settle().then(() => { if (!this.closed) this.learnHere(); });
         this.setState("idle", m.stt ? undefined : "Ready (type your commands)");
-        if (this.mode === "always") { if (!this.held || !document.hidden) this.claim(); }
-        else if (this.mode === "after-task") this.setState("idle", "Hands-free: press the mic once to start");
+        if (this.staysOn()) { if (!this.held || !document.hidden) this.claim(); }
+        else if (this.mode === "after-task") {
+          // The extension's microphone needs no click on the page, so it just goes on.
+          if (this.opts.host && m.stt && !document.hidden) this.listen(true);
+          else this.setState("idle", "Hands-free: press the mic once to start");
+        }
         break;
       case "listening":
         this.setState(m.wake ? "standby" : "listening", m.answer ? "Say yes or no"
-          : m.wake ? `Say "${this.wakeWords()[0]}", then what you need` : undefined);
+          : m.wake ? `Say "${this.wakeWords()[0]}", then what you need`
+          : this.mode === "continuous" ? 'Listening. Say "stop listening" to end' : undefined);
         break;
       case "level":
         break;
@@ -819,8 +829,8 @@ export class AirHailClient {
         if (m.code === "speech_busy" || m.code === "speech_failed") {
           this.stopMic();
           this.setState("idle", m.message);
-          if (this.mode === "always") window.setTimeout(() => {
-            if (this.ready && this.mode === "always" && !this.streaming) this.startWake();
+          if (this.staysOn()) window.setTimeout(() => {
+            if (this.ready && this.staysOn() && !this.streaming) this.startWake();
           }, 5000);
           break;
         }
@@ -850,14 +860,15 @@ export class AirHailClient {
     this.waiting.shift()?.(o);
     this.emit("done", o);
     const wasVoice = this.fromVoice;
-    if (this.mode === "always") this.mic.muted = true;
+    if (this.staysOn()) this.mic.muted = true;
     this.setState("idle", o.ok ? "Done" : "Couldn't do that");
     if (wasVoice) await this.speak(o.say);
     this.mic.muted = false;
+    if ((o as Msg).stop_listening) { this.setMode("push"); return; }
     if (this.state !== "idle") return;             // the next command came already
     if (wasVoice && !this.cancelled && (this.mode === "after-task" || this.mode === "always" && this.opts.followUp)) {
       this.listen(true);
-    } else if (this.mode === "always") this.startWake();
+    } else if (this.staysOn()) this.startWake();
   }
 
   // -- running calls inside the app -------------------------------------------
@@ -929,6 +940,10 @@ export class AirHailClient {
     try {
       const done = await this.opts.host?.run?.(call, (q) => this.ask(q));
       if (done) {
+        // Sent now: what was pressed may be about to replace the page, and the result with it.
+        const { used } = done as { used?: unknown[] };
+        if (used?.length) this.send({ type: "used", used });
+        delete (done as { used?: unknown[] }).used;
         if (tool !== "navigate" && tool !== "look") this.undoer.never();
         const context = (await this.after()).data.context;
         return { ...done, data: { context, ...(done.ok || done.declined ? {} : { problem: done.error }) } };

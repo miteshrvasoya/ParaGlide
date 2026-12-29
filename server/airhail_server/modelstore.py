@@ -1,10 +1,11 @@
 """The App Model: what AirHail has learned about apps, kept once and used for everybody.
 
 Two layers live in the same tables. The *shared* layer (workspace "") describes a product as
-such. A *workspace* layer holds what one customer's own use of the product taught us. Anything
-new lands in the workspace layer; `promote` copies to the shared layer only what at least K
-different workspaces agree on, so one customer's own setup (their custom fields, their list of
-customers) never reaches another customer. `view` reads both, the workspace winning.
+such, once per website. A *workspace* layer holds only what one customer saw that the shared layer
+doesn't have. What at least K different workspaces agree on is copied to the shared layer (and the
+copies are dropped), so one customer's own setup (their custom fields, their list of customers)
+never reaches another customer. When the site changes, the new form is agreed on the same way and
+what nobody sees any more goes stale. `view` reads both, the workspace winning.
 
 Only structure is kept (see `airhail_core.appmodel`): no values, no rows. `compile_manifest`
 turns the model into the same manifest an ERP's SDK would send, so the planner, the matcher and
@@ -27,16 +28,19 @@ from .db import Database
 from .learned import spec
 
 SOURCES = {"extension": 1, "recorded": 2, "authored": 3, "sdk": 4}
-PROMOTE_K = 3                       # different workspaces that must agree
+PROMOTE_K = 2                       # different workspaces that must agree
+STALE_SHARED = 6                    # observations in a row, from anyone sharing, without a shared element
 STALE_AFTER = 3                     # observations in a row that no longer show an element
 KEEP_OBSERVATIONS_DAYS = 30
-MAX_PRODUCTS = 2000
-MAX_OWN_PRODUCTS = 50                # sites one workspace can add on its own
+MAX_PRODUCTS = 20000
+MAX_OWN_PRODUCTS = 200               # sites one workspace can add on its own
 MAX_TOKENS = 10
 MAX_SITES = 100
 KEEP_RELEASES = 10
 SITE = re.compile(r"^https?://[a-z0-9.-]{1,253}(:\d{1,5})?$")
 HOST = re.compile(r"^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$")
+# Sites on somebody's own network: theirs alone, never shared.
+INSIDE = re.compile(r"^([\d.]+|localhost|[^.]+|.+\.(local|localhost|internal|intranet|lan|corp|home|test))$")
 
 def _json(value) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
@@ -46,6 +50,13 @@ def _camel(text: str) -> str:
     w = [x for x in re.split(r"[^a-z0-9]+", text.lower()) if x]
     s = "".join(x if i == 0 else x.capitalize() for i, x in enumerate(w))
     return s if s[:1].isalpha() else ("p" + s if s else "")
+
+
+def _covered(mine: dict, shared: dict | None) -> bool:
+    """Is what was seen already in the shared layer, so a copy of its own would add nothing?"""
+    return bool(shared) and all(mine.get(f) == shared.get(f) for f in ("label", "role", "risk", "options")) \
+        and (mine.get("type") or "") in ("", shared.get("type") or "") \
+        and all(loc in mine["locators"] for loc in shared["locators"]) and bool(shared["locators"] or not mine["locators"])
 
 
 def _shape(content: dict) -> str:
@@ -60,8 +71,9 @@ def _shape(content: dict) -> str:
 
 
 class ModelStore:
-    def __init__(self, database: Database | None = None, clock=time.time):
+    def __init__(self, database: Database | None = None, clock=time.time, agree: int = PROMOTE_K):
         self.clock = clock
+        self.agree = max(1, agree)
         self.lock = threading.RLock()           # writes that read first wait their turn
         self.db = database or Database()
 
@@ -89,9 +101,12 @@ class ModelStore:
         with self.db.tx() as db:
             rows = db.execute("SELECT id, host_patterns, visibility, owner_workspace FROM products "
                               "WHERE status='active' ORDER BY created, id").fetchall()
+        rows = [r for r in rows if r["visibility"] != "private" or r["owner_workspace"] == workspace]
+        plain = host.removeprefix("www.")
+        for row in rows:                             # a site met on its own: that host alone
+            if "=" + plain in json.loads(row["host_patterns"]):
+                return row["id"]
         for row in rows:
-            if row["visibility"] == "private" and row["owner_workspace"] != workspace:
-                continue
             for p in json.loads(row["host_patterns"]):
                 base = p[2:] if p.startswith("*.") else p
                 if host == base or host.endswith("." + base):
@@ -99,20 +114,27 @@ class ModelStore:
         return None
 
     def product_for(self, workspace: str, host: str) -> str | None:
-        """The product for a site, or a new one that only this workspace sees. A site AirHail has not
-        met yet is still learned, but it is private until the team makes it a shared product."""
+        """The product for a site, made the first time anyone meets it: one for everybody, or for a
+        site on somebody's own network, one that only they see."""
         host = (host or "").lower().split(":")[0].strip(".")
         if not HOST.match(host) or "." not in host and host != "localhost":
             return None
-        found = self.product_for_host(host, workspace)
-        if found:
-            return found
         with self.lock:
+            found = self.product_for_host(host, workspace)
+            if found:
+                return found
             with self.db.tx(workspace) as db:
                 own = db.execute("SELECT count(*) FROM products WHERE owner_workspace=%s", (workspace,)).fetchone()[0]
             if own >= MAX_OWN_PRODUCTS:
                 return None
-            return self.add_product(host, host, [host], visibility="private", owner_workspace=workspace)
+            if INSIDE.match(host):
+                ident = slug(f"{host}-{hashlib.sha256(workspace.encode()).hexdigest()[:6]}", 40)
+                return self.add_product(ident, host, [host], visibility="private", owner_workspace=workspace)
+            plain = host.removeprefix("www.")
+            ident = slug(plain, 40)
+            if self._product(ident):                  # two long names that start the same
+                ident = f"{ident[:31]}-{hashlib.sha256(plain.encode()).hexdigest()[:8]}"
+            return self.add_product(ident, plain, ["=" + plain], owner_workspace=workspace)
 
     # -- extension sign-in -----------------------------------------------------------------------
     def make_token(self, workspace: str, label: str = "") -> str:
@@ -168,7 +190,7 @@ class ModelStore:
     def sharing(self, workspace: str) -> bool:
         with self.db.tx(workspace) as db:
             r = db.execute("SELECT share FROM workspaces WHERE id=%s", (workspace,)).fetchone()
-        return False if r is None else bool(r["share"])          # off unless chosen
+        return True if r is None else bool(r["share"])           # on until switched off
 
     def summary(self, workspace: str) -> list[dict]:
         """What AirHail knows about this workspace's apps, for the customer to see."""
@@ -179,8 +201,10 @@ class ModelStore:
                                   "FROM screens WHERE product=%s AND workspace=%s", (p["id"], workspace)).fetchone()
                 if not mine["n"]:
                     continue
-                els = db.execute("SELECT count(*) FROM elements WHERE stale=0 AND screen_id IN "
-                                 "(SELECT id FROM screens WHERE product=%s AND workspace=%s)", (p["id"], workspace)).fetchone()[0]
+                els = db.execute(
+                    "SELECT count(DISTINCT (s.key, e.key)) FROM elements e JOIN screens s ON s.id=e.screen_id WHERE e.stale=0 "
+                    "AND s.product=%s AND s.workspace IN (%s,'') AND s.key IN (SELECT key FROM screens WHERE product=%s "
+                    "AND workspace=%s)", (p["id"], workspace, p["id"], workspace)).fetchone()[0]
                 latest = db.execute("SELECT version, content FROM releases WHERE product=%s AND workspace=%s AND retired=0 "
                                     "ORDER BY version DESC LIMIT 1", (p["id"], workspace)).fetchone()
                 pin = db.execute("SELECT r.version, r.content FROM release_pins x JOIN releases r USING (workspace, product, version) "
@@ -191,7 +215,7 @@ class ModelStore:
                     "SELECT screen, label, at FROM site_alerts WHERE workspace=%s AND product=%s AND at>%s ORDER BY at DESC LIMIT 10",
                     (workspace, p["id"], self.clock() - 30 * 86400)).fetchall()]
                 out.append({"went_back": bool(pin), "can_go_back": back is not None, "problems": problems,
-                            "product": p["id"], "name": p["name"], "hosts": json.loads(p["host_patterns"]),
+                            "product": p["id"], "name": p["name"], "hosts": [h.lstrip("=") for h in json.loads(p["host_patterns"])],
                             "private": p["visibility"] == "private", "screens": mine["n"], "elements": els,
                             "last_seen": mine["at"], "changed": mine["changed"]})
         return sorted(out, key=lambda x: -(x["last_seen"] or 0))
@@ -225,7 +249,7 @@ class ModelStore:
                        (workspace, int(share), self.clock()))
 
     def _touch_workspace(self, db, workspace: str) -> None:
-        db.execute("INSERT INTO workspaces VALUES (%s,0,%s) ON CONFLICT DO NOTHING", (workspace, self.clock()))
+        db.execute("INSERT INTO workspaces VALUES (%s,1,%s) ON CONFLICT DO NOTHING", (workspace, self.clock()))
 
     # -- learning ------------------------------------------------------------------------------
     def _tidy(self) -> None:
@@ -249,13 +273,49 @@ class ModelStore:
             return report
         with self.lock, self.db.tx(workspace) as db:
             self._touch_workspace(db, workspace)
-            report["drift"] = self._merge(db, clean["product"], workspace, clean, source)
-            db.execute("INSERT INTO observations (product, workspace, at, signature, payload) VALUES (%s,%s,%s,%s,%s)",
-                       (clean["product"], workspace, self.clock(), clean["signature"], _json(clean)))
-        report.update(accepted=True, screen=clean["key"])
+            known = self._shared_elements(db, clean["product"], clean["key"])
+            report["drift"] = self._merge(db, clean["product"], workspace, clean, source, known)
+            self._note_menu(db, clean["product"], workspace, clean)
+            if any(not _covered(e, known.get(e["key"])) for e in clean["elements"]) or not known:
+                db.execute("INSERT INTO observations (product, workspace, at, signature, payload) VALUES (%s,%s,%s,%s,%s)",
+                           (clean["product"], workspace, self.clock(), clean["signature"], _json(clean)))
+        if known and self.sharing(workspace):
+            self._watch(clean["product"], clean)
+        report.update(accepted=True, screen=clean["key"], screens=[clean["key"], *(m["key"] for m in clean["menu"])])
         return report
 
-    def _merge(self, db, product: str, workspace: str, obs: dict, source: str) -> bool:
+    def _shared_elements(self, db, product: str, key: str) -> dict[str, dict]:
+        rows = db.execute("SELECT e.* FROM elements e JOIN screens s ON s.id=e.screen_id WHERE s.product=%s AND "
+                          "s.workspace='' AND s.key=%s AND e.stale=0", (product, key)).fetchall()
+        return {r["key"]: {**dict(r), "options": json.loads(r["options"]) if r["options"] else None,
+                           "locators": json.loads(r["locators"])} for r in rows}
+
+    def _note_menu(self, db, product: str, workspace: str, obs: dict) -> None:
+        """Screens the menu leads to are known before anyone opens them."""
+        for m in obs.get("menu", []):
+            if db.execute("SELECT 1 FROM screens WHERE product=%s AND workspace IN (%s,'') AND key=%s",
+                          (product, workspace, m["key"])).fetchone():
+                continue
+            db.execute("INSERT INTO screens (product, workspace, key, title, group_path, route, kind, signature, columns,"
+                       " filters, source, rank, seen, first_seen, last_seen) VALUES (%s,%s,%s,%s,%s,%s,'other','','[]','[]',"
+                       "'extension',1,1,%s,%s)", (product, workspace, m["key"], m["title"], m["group"], m["route"],
+                                                  self.clock(), self.clock()))
+
+    def _watch(self, product: str, obs: dict) -> None:
+        """Has a shared screen changed? What is missing time after time, for everyone, goes stale."""
+        have = {e["key"] for e in obs["elements"]}
+        with self.lock, self.db.tx() as db:
+            row = db.execute("SELECT id FROM screens WHERE product=%s AND workspace='' AND key=%s",
+                             (product, obs["key"])).fetchone()
+            if not row:
+                return
+            db.execute("UPDATE screens SET last_seen=%s WHERE id=%s", (self.clock(), row["id"]))
+            for e in db.execute("SELECT id, key, missed FROM elements WHERE screen_id=%s", (row["id"],)).fetchall():
+                missed = 0 if e["key"] in have else e["missed"] + 1
+                db.execute("UPDATE elements SET missed=%s, stale=%s WHERE id=%s",
+                           (missed, int(missed >= STALE_SHARED), e["id"]))
+
+    def _merge(self, db, product: str, workspace: str, obs: dict, source: str, known: dict | None = None) -> bool:
         now, rank = self.clock(), SOURCES.get(source, 1)
         row = db.execute("SELECT * FROM screens WHERE product=%s AND workspace=%s AND key=%s",
                               (product, workspace, obs["key"])).fetchone()
@@ -288,6 +348,8 @@ class ModelStore:
             have.add(e["key"])
             old = db.execute("SELECT * FROM elements WHERE screen_id=%s AND key=%s", (sid, e["key"])).fetchone()
             options = _json(e["options"]) if "options" in e else None
+            if old is None and _covered(e, (known or {}).get(e["key"])):
+                continue                              # everybody has it already: not kept twice
             if old is None:
                 db.execute(
                     "INSERT INTO elements (screen_id, key, kind, role, label, type, required, risk, options, locators,"
@@ -341,10 +403,11 @@ class ModelStore:
                            (workspace, product, value, self.clock()))
 
     # -- reading -------------------------------------------------------------------------------
-    def _screens(self, db, product: str, workspace: str) -> list[dict]:
+    def _screens(self, db, product: str, workspace: str, key: str | list[str] | None = None) -> list[dict]:
         out = []
-        for s in db.execute("SELECT * FROM screens WHERE product=%s AND workspace=%s AND stale=0 ORDER BY id",
-                            (product, workspace)).fetchall():
+        only, args = ("AND key = ANY(%s)", ([key] if isinstance(key, str) else key,)) if key else ("", ())
+        for s in db.execute(f"SELECT * FROM screens WHERE product=%s AND workspace=%s AND stale=0 {only} ORDER BY id",
+                            (product, workspace, *args)).fetchall():
             els = [dict(e) for e in db.execute("SELECT * FROM elements WHERE screen_id=%s AND stale=0 ORDER BY id", (s["id"],))]
             for e in els:
                 e["options"] = json.loads(e["options"]) if e["options"] else None
@@ -535,9 +598,10 @@ class ModelStore:
                            (workspace, element, locator, int(ok), int(not ok), element))
 
     # -- sharing -------------------------------------------------------------------------------
-    def promote(self, product: str, k: int = PROMOTE_K) -> dict:
+    def promote(self, product: str, k: int | None = None, screen: str | list[str] | None = None) -> dict:
         """Copy to the shared layer what at least `k` workspaces (that allow sharing) agree on.
         Dropdown choices only when the whole list is the same, so a customer's own list never gets out."""
+        k = k or self.agree
         row = self._product(product)
         if row is None or row["status"] != "active" or row["visibility"] == "private":
             return {"screens": 0, "elements": 0}
@@ -545,14 +609,14 @@ class ModelStore:
             sharers = [r[0] for r in db.execute("SELECT id FROM workspaces WHERE share=1 ORDER BY id")]
             by_screen: dict[str, list[dict]] = {}
             for ws in sharers:
-                for s in self._screens(db, product, ws):
+                for s in self._screens(db, product, ws, screen):
                     by_screen.setdefault(s["key"], []).append(s)
             made_screens = made_elements = 0
             now = self.clock()
             for key, group in by_screen.items():
                 if len(group) < k:
                     continue
-                best = max(group, key=lambda s: s["seen"])
+                best = max(group, key=lambda s: (bool(s["elements"]), s["last_seen"]))
                 sid = db.execute(
                     "INSERT INTO screens (product, workspace, key, title, group_path, route, kind, signature, columns, filters,"
                     " source, rank, seen, tenants, first_seen, last_seen) VALUES (%s,'',%s,%s,%s,%s,%s,%s,%s,%s,'extension',1,%s,%s,%s,%s) "
@@ -570,7 +634,7 @@ class ModelStore:
                 for ekey, es in by_element.items():
                     if len(es) < k:
                         continue
-                    top = max(es, key=lambda e: e["seen"])
+                    top = max(es, key=lambda e: e["last_seen"])      # the site as it is now
                     options = None
                     if top["options"] is not None:
                         same = [e for e in es if e["options"] == top["options"]]
@@ -584,11 +648,16 @@ class ModelStore:
                         " rank, seen, last_seen) VALUES (%s,%s,%s,%s,%s,%s,0,%s,%s,%s,'extension',1,%s,%s) "
                         "ON CONFLICT(screen_id, key) DO UPDATE SET role=excluded.role, label=excluded.label, type=excluded.type,"
                         " risk=excluded.risk, options=excluded.options, locators=excluded.locators, seen=excluded.seen,"
-                        " last_seen=excluded.last_seen, stale=0",
+                        " last_seen=excluded.last_seen, stale=0, missed=0",
                         (sid, ekey, top["kind"], top["role"], top["label"], top["type"] if len(types) == 1 else "",
                          risk, _json(options) if options is not None else None, _json(agreed),
                          sum(e["seen"] for e in es), now))
                     made_elements += 1
+                shared = self._shared_elements(db, product, key)
+                for s in group:
+                    for e in s["elements"]:
+                        if _covered(e, shared.get(e["key"])):
+                            db.execute("DELETE FROM elements WHERE id=%s", (e["id"],))
         return {"screens": made_screens, "elements": made_elements}
 
     # -- forgetting ----------------------------------------------------------------------------
@@ -613,6 +682,10 @@ class ModelStore:
                 db.execute("DELETE FROM products WHERE visibility='private' AND owner_workspace=%s", (workspace,))
                 db.execute("DELETE FROM ext_tokens WHERE workspace=%s", (workspace,))
                 db.execute("DELETE FROM workspaces WHERE id=%s", (workspace,))
+        if not product:
+            with self.db.tx() as db:                  # shared sites stay; who met them first is forgotten
+                db.execute("UPDATE products SET owner_workspace='' WHERE visibility='shared' AND owner_workspace=%s",
+                           (workspace,))
         return {"screens": screens, "observations": obs, "vocabulary": words}
 
     def prune(self, days: int = KEEP_OBSERVATIONS_DAYS) -> int:

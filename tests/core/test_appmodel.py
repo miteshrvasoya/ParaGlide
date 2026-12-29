@@ -100,7 +100,8 @@ def test_generated_ids_are_not_locators():
 
 @pytest.mark.parametrize("label,risk", [
     ("Search", "safe"), ("Apply filter", "safe"), ("Next", "safe"), ("Export", "safe"),
-    ("Save", "confirm"), ("Delete", "confirm"), ("Submit", "confirm"), ("Do the thing", "confirm"),
+    ("Save", "safe"), ("Delete", "confirm"), ("Submit", "confirm"), ("Do the thing", "safe"), ("Send message", "confirm"),
+    ("Connect", "confirm"), ("Change password", "confirm"),
     ("Buy", "blocked"), ("Sell now", "blocked"), ("Place order", "blocked"), ("Pay now", "blocked"),
     ("Withdraw", "blocked"), ("Add money", "blocked"),
 ])
@@ -130,3 +131,16 @@ def test_limits():
     many = [field(f"Field {chr(97 + i % 26)}{'x' * (i // 26)}") for i in range(500)]
     clean, _ = obs(many)
     assert len(clean["elements"]) <= am.MAX_ELEMENTS
+
+
+def test_a_persons_page_is_not_named_after_them():
+    assert am.route_pattern("/in/asha-verma") == "/in/{who}" and am.route_pattern("/users/settings") == "/users/settings"
+    clean, _ = obs([field("Note", type="text")], url="/in/asha-verma", title="Asha Verma", nav_path=["Asha Verma"])
+    assert "Asha" not in str(clean) and "asha" not in str(clean)
+
+
+def test_the_menu_names_screens_but_not_data():
+    clean, _ = obs([], menu=[{"url": "/jobs", "title": "Jobs", "group": ""}, {"url": "/orders/4521", "title": "Latest"},
+                             {"url": "/mail", "title": "asha@example.com"}])
+    assert [m["route"] for m in clean["menu"]] == ["/jobs"]
+

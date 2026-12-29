@@ -46,7 +46,7 @@ export function Routines({ team }: { team?: boolean }) {
             <textarea rows={5} required value={form.steps} placeholder={"show unpaid invoices for {customer}\nopen the customers screen"} onChange={(e) => setForm({ ...form, steps: e.target.value })} />
           </label>
           <p className="small">Write each line as you would say it. A word in braces, like {"{customer}"}, takes whatever you say in that place.
-            The lines run in order and stop at the first that doesn&apos;t work. Anything that changes data still asks first, and payments, transfers and trades are never run.
+            The lines run in order and stop at the first that doesn&apos;t work. Deleting, sending and submitting still ask first, and payments, transfers and trades are never run.
             Each line counts as one command.</p>
           <p className="error" role="alert">{error}</p>
           <div className="row">

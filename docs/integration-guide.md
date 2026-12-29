@@ -446,8 +446,8 @@ model and takes a few seconds; registered screens open at once. So start with on
 script tag, then register what people use most.
 
 * `pg.look()` in the browser's console shows exactly what AirHail sees on a screen.
-* Buttons that seem to change data (save, delete, approve...) and forms sent with `POST`
-  always ask first.
+* Buttons that can't be taken back or that others see (delete, send, submit, approve, connect...)
+  and account security ask first. Typing, saving, adding and updating don't.
 * `data-pg-private` keeps an element's content on the page. Columns and fields named like
   secrets (password, PIN, card number) are left out by themselves. `data-pg-ignore` hides an
   element completely.

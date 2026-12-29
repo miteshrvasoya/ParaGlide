@@ -36,7 +36,7 @@ PLANNER_SCHEMA = {
     "required": ["say", "calls", "done"],
 }
 
-MAX_CALLS_PER_ROUND = 6
+MAX_CALLS_PER_ROUND = 12            # a whole form in one go
 RESULT_CHARS = 3000
 SCREEN_CHARS = 9000
 
@@ -237,6 +237,8 @@ def system_prompt(manifest: dict, today: date) -> str:
         "and buttons of the current screen, when no function fits. For fields with options, the "
         'value is the option\'s name; for checkboxes "on" or "off"; dates YYYY-MM-DD. Add enter '
         "only for a search box without a button. Refs in [brackets] belong to that table row.",
+        "Fill in what they dictate straight away, several fields at once if they give several. "
+        "Never ask them to confirm what to type.",
         '- scroll {"to": "up"|"down"|"left"|"right"|"top"|"bottom", "target": text} moves the view; '
         '"target" alone brings that heading or section into view. The screen you are shown is already '
         "complete, so never scroll just to read it.",
@@ -356,13 +358,12 @@ def needs_confirmation(manifest: dict, context: dict, tool: str, args: dict) -> 
         return bool(item and item.get("risk") == "confirm")
     if tool == "click":
         b = _control(context, "buttons", args)
-        return bool(b.get("changes")) or safety.is_risky(b.get("label", "")) \
-            or safety.changes_data(b.get("label", ""))
+        return safety.needs_yes(b.get("label", "")) or bool(b.get("changes") and safety.VAGUE.match(b.get("label", "")))
     if tool == "fill":
         f = _control(context, "fields", args)
-        # A switch acts at once. So does Enter, except in a search box.
-        return f.get("type") == "switch" or bool(args.get("enter")) and not (
-            f.get("type") == "search" or safety.looks_things_up(f.get("label", "")))
+        # Typing is never asked about. A switch acts at once, so a security one is. (Enter in a
+        # form that changes something is refused by the page: its button has to be pressed.)
+        return f.get("type") in ("switch", "checkbox") and safety.needs_yes(f.get("label", ""))
     return False
 
 

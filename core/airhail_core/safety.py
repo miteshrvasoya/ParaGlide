@@ -35,6 +35,23 @@ def looks_things_up(label: str) -> bool:
     return bool(LOOKS_UP.search(label or ""))
 
 
+# What still needs a yes: what can't be taken back, what others will see, and account security.
+# Ordinary typing, saving, adding and updating do not.
+SENSITIVE = re.compile(
+    r"\b(delete|remove|erase|discard|void|send|post|publish|submit|share|reply|connect|invite|withdraw|accept|"
+    r"approve|reject|decline|cancel(?= \w)|(de)?activate|disable|block|unblock|revoke|reset|sign ?out|log ?out|"
+    r"unsubscribe|unfollow|uninstall|format|shut ?down|restart|permanently|empty recycle|transfer|confirm|"
+    r"order|buy|pay|purchase|checkout|install|easy apply|apply now|password|passcode|two.factor|2fa|security|privacy)\b"
+    r"|हटा|मिटा|रद्द|भेज|કાઢી|રદ|મોકલ", re.I)
+# A form's own button that says nothing about what it does.
+VAGUE = re.compile(r"^\s*(ok|okay|yes|continue|proceed|done|go ahead)\s*$", re.I)
+
+
+def needs_yes(label: str) -> bool:
+    """A button or switch the person is asked about before it is used."""
+    return bool(SENSITIVE.search(_words(label))) and not looks_things_up(label)
+
+
 # Moving money or trading never runs by voice: the person finishes that step by hand.
 # Names of actions and tasks (ids and titles; camelCase and snake_case are split into words).
 MONEY_ACTION = re.compile(

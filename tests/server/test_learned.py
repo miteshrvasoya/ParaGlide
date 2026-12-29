@@ -52,7 +52,7 @@ def test_learned_screens_and_buttons_join_what_the_page_shows():
     assert [s["id"] for s in manifest["screens"]] == ["home", "learned.bookings.new"]
     assert targets[("navigate", "learned.bookings.new")]["route"] == "/bookings/new"
     action = protocol.find(manifest, "actions", "learned.bookings.new.save-booking")
-    assert action["risk"] == "confirm" and ("action", action["id"]) in targets
+    assert action["risk"] == "safe" and ("action", action["id"]) in targets
 
 
 def test_a_screen_the_page_already_has_gets_only_what_it_lacks():
@@ -122,7 +122,7 @@ def test_a_command_carries_directions_and_only_they_can_be_reported_on():
             until(ws, "ready")
             ws.send_json({"type": "text", "text": "please save this booking for me"})
             call = until(ws, "call")[0]
-            assert call["confirm"] and call["target"]["route"] == "/bookings/new"
+            assert not call["confirm"] and call["target"]["route"] == "/bookings/new"
             item = call["target"]["button"]
             ws.send_json({"type": "result", "id": call["id"], "ok": True, "data": {}, "used": [
                 {"element": item["element"], "locator": NAMED, "ok": True},

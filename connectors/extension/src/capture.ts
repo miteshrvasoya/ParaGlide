@@ -4,7 +4,7 @@
  * No field values, no table rows, no text of the page. The server checks again.
  */
 import { byRef, clean, isSecret } from "../../../sdk/web/src/dom";
-import { discoverScreens } from "../../../sdk/web/src/discover";
+import { DEFAULT_SELECTOR, discoverScreens } from "../../../sdk/web/src/discover";
 import { pathKey } from "../../../sdk/web/src/learn";
 import { readContext } from "../../../sdk/web/src/read";
 
@@ -57,18 +57,24 @@ export function observe(): any | undefined {
     elements.push({ kind: "button", label: b.label, role: roleOf(el), locators: locators(el, b.label) });
   }
   const here = pathKey(location.href);
-  const menu = discoverScreens().find((s) => { try { return pathKey(new URL(s.href, location.href).href) === here; } catch { return false; } });
+  // Every screen the menus and the header lead to, so it can be opened before it was ever visited.
+  const screens = discoverScreens(`${DEFAULT_SELECTOR}, header a[href]`);
+  const menu = screens.find((s) => { try { return pathKey(new URL(s.href, location.href).href) === here; } catch { return false; } });
+  const leads = screens.filter((s) => s !== menu).slice(0, 40).map((s) => {
+    const u = new URL(s.href, location.href);
+    return { url: u.pathname + (/^#!?\//.test(u.hash) ? u.hash.split("?")[0] : ""), title: s.title, group: s.group };
+  });
   const title = menu?.title || clean(ctx.title || document.title, 80);
   const tables = (ctx.tables || []).map((t) => ({ columns: t.columns }));
   return { v: 1, host: location.hostname, url: plainUrl(), title,
     kind: tables.length ? "list" : (ctx.fields || []).length > 3 ? "form" : "other",
-    nav_path: menu ? [menu.group, menu.title].filter(Boolean) : title ? [title] : [], elements, tables };
+    nav_path: menu ? [menu.group, menu.title].filter(Boolean) : title ? [title] : [], elements, tables, menu: leads };
 }
 
 /** A short fingerprint, so a screen that hasn't changed isn't sent again. */
 export function fingerprint(o: any): string {
   const parts = [o.url.split("?")[0], ...o.elements.map((e: any) => `${e.kind}|${e.label}|${e.type || ""}`).sort(),
-    ...o.tables.flatMap((t: any) => t.columns)];
+    ...o.tables.flatMap((t: any) => t.columns), ...(o.menu || []).map((m: any) => m.title)];
   let h = 5381;
   for (const c of parts.join("\n")) h = ((h << 5) + h + c.charCodeAt(0)) | 0;
   return String(h >>> 0);
