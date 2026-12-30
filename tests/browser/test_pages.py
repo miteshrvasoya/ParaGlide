@@ -300,6 +300,17 @@ def test_a_rich_text_box_takes_what_is_dictated(open_page, site):
     assert page.evaluate("window.heard") == "Hello team, we shipped it today."
 
 
+def test_searching_a_suggestion_box_searches_the_words_said(open_page, site):
+    page = open_page("/classic/bookings")
+    page.evaluate("""() => { document.body.insertAdjacentHTML('afterbegin',
+            '<input role="combobox" aria-label="Search people"><ul role="listbox"><li role="option">python developer jobs</li></ul>');
+        const i = document.querySelector('[aria-label="Search people"]');
+        i.addEventListener('keydown', (e) => { if (e.key === 'Enter') window.searched = i.value; }); }""")
+    command(page, site[0], "search for python developer",
+            step(fill("Search people", "python developer", enter=True)), step(done=True))
+    assert page.evaluate("window.searched") == "python developer"
+
+
 # -- Acme Books: registered screens still win --------------------------------------
 
 def test_acme_still_instant(open_page, site):

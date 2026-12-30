@@ -524,6 +524,41 @@ def test_keep_listening_needs_no_wake_word_and_is_the_choice_on_every_site(world
         world.ask(t="restart")
 
 
+def test_cards_names_and_badges_on_a_social_page(world):
+    """What every card can do is learned; who is on the cards is not."""
+    import requests
+    me = requests.Session()
+    made = me.post(world.server + "/portal/api/sign-up", json={"kind": "personal", "owner": "Mina Test",
+                   "email": "cards@acme.example", "password": "a good long password"})
+    assert made.status_code == 200, made.text
+    assert world.ask(t="connect", code=me.post(world.server + "/portal/api/extension/code").json()["code"]) == {}
+    world.home.evaluate("""async () => { const s = (await chrome.storage.local.get('settings')).settings || {};
+        await chrome.storage.local.set({settings: {...s, learn: true}}); }""")
+    world.ask(t="restart")
+
+    def learned():
+        with world.app.state.database.tx() as db:
+            return {r[0] for r in db.execute("SELECT e.label FROM elements e JOIN screens s ON s.id=e.screen_id "
+                                             "WHERE s.key='feed'")}
+
+    page = world.on(world.classic, "/bookings")
+    page.evaluate("""() => { history.pushState({}, '', '/feed');
+        const make = (tag, text, attrs = {}) => { const e = document.createElement(tag); e.textContent = text;
+          for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
+        const cards = [['asha-test', 'Asha Test'], ['ravi-test', 'Ravi Test']].map(([id, name], i) => {
+          const card = make('div', '', { role: 'article' });
+          card.append(make('h2', 'Feed post number ' + i, { style: 'position:absolute;width:1px;overflow:hidden' }),
+            make('a', name, { href: `/in/${id}/` }), make('button', 'Like'), make('button', 'Comment'));
+          return card; });
+        (document.querySelector('main') || document.body).replaceChildren(...cards); }""")
+    wait_until = time.time() + 15
+    while time.time() < wait_until and "Like" not in learned():
+        time.sleep(0.3)
+    assert {"Like", "Comment"} <= learned()
+    assert not {"Asha Test", "Ravi Test"} & learned()
+    world.ask(t="signout")
+
+
 def test_learn_this_app_lists_what_is_left_to_open(world):
     """The guide counts the screens opened and goes on across page loads; Done takes it away."""
     import requests

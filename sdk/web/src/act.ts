@@ -123,8 +123,10 @@ export async function fill(el: HTMLElement, value: string, enter = false): Promi
     if (!isOn(r)) press(r);
   } else if (he.type === "checkbox" || role === "checkbox" || role === "switch") {
     if (isOn(el) !== /^(true|yes|on|1|checked)$/i.test(value.trim())) press(el);
-  } else if (role === "combobox" || el.getAttribute("aria-haspopup") === "listbox"
-      || el.parentElement?.closest("[role=combobox]")) {
+  } else if ((role === "combobox" || el.getAttribute("aria-haspopup") === "listbox"
+      || el.parentElement?.closest("[role=combobox]"))
+      // Searching for their words and pressing Enter: a suggestion is not what they said.
+      && !(enter && el.tagName === "INPUT" && (he.type === "search" || /search/i.test(labelOf(el))))) {
     await choose(el, value);
   } else if (el.isContentEditable) {
     el.focus();

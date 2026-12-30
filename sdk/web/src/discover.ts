@@ -58,7 +58,7 @@ export function discoverScreens(selector?: string): FoundScreen[] {
     if (a.origin && a.origin !== location.origin) return;       // external links aren't screens
     // What can be seen, without the badge: "3 Notifications" and "Messaging (12)" are one screen.
     const title = (textOf(a, 80) || text(a) || a.getAttribute("aria-label") || a.title || "")
-      .replace(/\b\d+\+? new [a-z ]*notifications?\b|\(\d+\+?\)|^\d+\+? (?=\D)|(?<=\D) \d+\+?$/gi, "").replace(/\s+/g, " ").trim();
+      .replace(/\b\d+\+? (new|unread) ([a-z]+ )?(notifications?|messages?|invitations?|updates?)\b|\(\d+\+?\)|^\d+\+? (?=\D)|(?<=\D) \d+\+?$/gi, "").replace(/\s+/g, " ").trim();
     if (!title || title.length > 60) return;
     const root = a.closest("nav, aside, [role=navigation], [data-pg-nav]");
     const group = groupOf(a, root);

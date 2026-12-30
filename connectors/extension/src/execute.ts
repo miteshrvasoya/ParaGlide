@@ -43,6 +43,8 @@ function find(item: Item, kind: "fields" | "buttons", used: any[]): { el: HTMLEl
     if (ok) { used.push({ element: item.element, found: true }); return hits[0]; }
   }
   const same = pool.filter(named);
+  // One of these on every card ("Like"): not gone from the site, only not one button.
+  if (!same.length && ((readContext() as any)[kind] || []).some((x: any) => x.row && named(x))) return undefined;
   used.push({ element: item.element, [same.length === 1 ? "found" : "missing"]: true });
   return same.length === 1 ? same[0] : undefined;
 }

@@ -179,8 +179,10 @@ export function readContext(screen?: string): ScreenContext {
       p.row = spot.label;
       p.at = spot.at;
       p.columns = spot.columns;
-    } else if ((tag === "LI" || tag === "ARTICLE" || role === "listitem") && !p.at && p.main) {
-      p.row = clean(el.querySelector("h1,h2,h3,h4,h5,h6")?.textContent || textOf(el, 60), 60) || p.row;
+    } else if ((tag === "LI" || tag === "ARTICLE" || role === "listitem" || role === "article") && !p.at && p.main) {
+      // A heading only screen readers get ("Feed post number 1") doesn't say which card it is.
+      const head = Array.from(el.querySelectorAll("h1,h2,h3,h4,h5,h6")).find((h) => h.getBoundingClientRect().width > 2);
+      p.row = clean(head?.textContent || textOf(el, 60), 60) || p.row;
     }
     if (p.columns && (/^T[DH]$/.test(tag) || /^(cell|gridcell|rowheader)$/.test(role))) {
       const i = Array.from(el.parentElement?.children || []).indexOf(el);

@@ -427,8 +427,9 @@ var AirHail = (() => {
         p.row = spot.label;
         p.at = spot.at;
         p.columns = spot.columns;
-      } else if ((tag2 === "LI" || tag2 === "ARTICLE" || role === "listitem") && !p.at && p.main) {
-        p.row = clean(el.querySelector("h1,h2,h3,h4,h5,h6")?.textContent || textOf(el, 60), 60) || p.row;
+      } else if ((tag2 === "LI" || tag2 === "ARTICLE" || role === "listitem" || role === "article") && !p.at && p.main) {
+        const head = Array.from(el.querySelectorAll("h1,h2,h3,h4,h5,h6")).find((h) => h.getBoundingClientRect().width > 2);
+        p.row = clean(head?.textContent || textOf(el, 60), 60) || p.row;
       }
       if (p.columns && (/^T[DH]$/.test(tag2) || /^(cell|gridcell|rowheader)$/.test(role))) {
         const i = Array.from(el.parentElement?.children || []).indexOf(el);
@@ -635,7 +636,7 @@ var AirHail = (() => {
       if (!isOn(r)) press(r);
     } else if (he.type === "checkbox" || role === "checkbox" || role === "switch") {
       if (isOn(el) !== /^(true|yes|on|1|checked)$/i.test(value.trim())) press(el);
-    } else if (role === "combobox" || el.getAttribute("aria-haspopup") === "listbox" || el.parentElement?.closest("[role=combobox]")) {
+    } else if ((role === "combobox" || el.getAttribute("aria-haspopup") === "listbox" || el.parentElement?.closest("[role=combobox]")) && !(enter && el.tagName === "INPUT" && (he.type === "search" || /search/i.test(labelOf(el))))) {
       await choose(el, value);
     } else if (el.isContentEditable) {
       el.focus();
@@ -1273,7 +1274,7 @@ registerProcessor("pg-capture", PgCapture);
       const href = a.getAttribute("href") || "";
       if (!href || href === "#" || href.startsWith("javascript:") || href.startsWith("mailto:")) return;
       if (a.origin && a.origin !== location.origin) return;
-      const title = (textOf(a, 80) || text(a) || a.getAttribute("aria-label") || a.title || "").replace(/\b\d+\+? new [a-z ]*notifications?\b|\(\d+\+?\)|^\d+\+? (?=\D)|(?<=\D) \d+\+?$/gi, "").replace(/\s+/g, " ").trim();
+      const title = (textOf(a, 80) || text(a) || a.getAttribute("aria-label") || a.title || "").replace(/\b\d+\+? (new|unread) ([a-z]+ )?(notifications?|messages?|invitations?|updates?)\b|\(\d+\+?\)|^\d+\+? (?=\D)|(?<=\D) \d+\+?$/gi, "").replace(/\s+/g, " ").trim();
       if (!title || title.length > 60) return;
       const root = a.closest("nav, aside, [role=navigation], [data-pg-nav]");
       const group = groupOf(a, root);

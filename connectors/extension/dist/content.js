@@ -399,8 +399,9 @@
         p.row = spot.label;
         p.at = spot.at;
         p.columns = spot.columns;
-      } else if ((tag === "LI" || tag === "ARTICLE" || role === "listitem") && !p.at && p.main) {
-        p.row = clean(el.querySelector("h1,h2,h3,h4,h5,h6")?.textContent || textOf(el, 60), 60) || p.row;
+      } else if ((tag === "LI" || tag === "ARTICLE" || role === "listitem" || role === "article") && !p.at && p.main) {
+        const head = Array.from(el.querySelectorAll("h1,h2,h3,h4,h5,h6")).find((h) => h.getBoundingClientRect().width > 2);
+        p.row = clean(head?.textContent || textOf(el, 60), 60) || p.row;
       }
       if (p.columns && (/^T[DH]$/.test(tag) || /^(cell|gridcell|rowheader)$/.test(role))) {
         const i = Array.from(el.parentElement?.children || []).indexOf(el);
@@ -607,7 +608,7 @@
       if (!isOn(r)) press(r);
     } else if (he.type === "checkbox" || role === "checkbox" || role === "switch") {
       if (isOn(el) !== /^(true|yes|on|1|checked)$/i.test(value.trim())) press(el);
-    } else if (role === "combobox" || el.getAttribute("aria-haspopup") === "listbox" || el.parentElement?.closest("[role=combobox]")) {
+    } else if ((role === "combobox" || el.getAttribute("aria-haspopup") === "listbox" || el.parentElement?.closest("[role=combobox]")) && !(enter && el.tagName === "INPUT" && (he.type === "search" || /search/i.test(labelOf(el))))) {
       await choose(el, value);
     } else if (el.isContentEditable) {
       el.focus();
@@ -1245,7 +1246,7 @@ registerProcessor("pg-capture", PgCapture);
       const href = a.getAttribute("href") || "";
       if (!href || href === "#" || href.startsWith("javascript:") || href.startsWith("mailto:")) return;
       if (a.origin && a.origin !== location.origin) return;
-      const title = (textOf(a, 80) || text(a) || a.getAttribute("aria-label") || a.title || "").replace(/\b\d+\+? new [a-z ]*notifications?\b|\(\d+\+?\)|^\d+\+? (?=\D)|(?<=\D) \d+\+?$/gi, "").replace(/\s+/g, " ").trim();
+      const title = (textOf(a, 80) || text(a) || a.getAttribute("aria-label") || a.title || "").replace(/\b\d+\+? (new|unread) ([a-z]+ )?(notifications?|messages?|invitations?|updates?)\b|\(\d+\+?\)|^\d+\+? (?=\D)|(?<=\D) \d+\+?$/gi, "").replace(/\s+/g, " ").trim();
       if (!title || title.length > 60) return;
       const root = a.closest("nav, aside, [role=navigation], [data-pg-nav]");
       const group = groupOf(a, root);
@@ -3133,6 +3134,10 @@ registerProcessor("pg-capture", PgCapture);
     const q = [...new URLSearchParams(location.search).keys()].map((k) => `${encodeURIComponent(k)}=`).join("&");
     return location.pathname + (q ? "?" + q : "") + (/^#!?\//.test(location.hash) ? location.hash.split("?")[0] : "");
   }
+  function leadsToData(el) {
+    const href = el.getAttribute("href");
+    return !!href && /\/(in|u|user|users|profile|people|members?|company|posts?|status)\/[^/?#]|\d{4,}/i.test(href);
+  }
   function observe() {
     if (!document.body) return void 0;
     const ctx = readContext();
@@ -3151,9 +3156,14 @@ registerProcessor("pg-capture", PgCapture);
         locators: locators(el, f.label)
       });
     }
+    const cards = /* @__PURE__ */ new Map();
+    for (const b of ctx.buttons || []) if (b.row && !b.at) cards.set(b.label, (cards.get(b.label) || /* @__PURE__ */ new Set()).add(b.row));
+    const taken = /* @__PURE__ */ new Set();
     for (const b of ctx.buttons || []) {
       const el = byRef(b.ref);
-      if (!el || b.at || b.row || !b.label) continue;
+      if (!el || b.at || !b.label || taken.has(b.label) || leadsToData(el)) continue;
+      if (b.row && b.row !== b.label && (b.kind === "link" || cards.get(b.label).size < 2)) continue;
+      taken.add(b.label);
       elements2.push({ kind: "button", label: b.label, role: roleOf(el), locators: locators(el, b.label) });
     }
     const here = pathKey(location.href);
@@ -3217,6 +3227,7 @@ registerProcessor("pg-capture", PgCapture);
       }
     }
     const same3 = pool.filter(named);
+    if (!same3.length && (readContext()[kind] || []).some((x) => x.row && named(x))) return void 0;
     used.push({ element: item.element, [same3.length === 1 ? "found" : "missing"]: true });
     return same3.length === 1 ? same3[0] : void 0;
   }

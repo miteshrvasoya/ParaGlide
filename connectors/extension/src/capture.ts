@@ -40,6 +40,12 @@ export function plainUrl(): string {
   return location.pathname + (q ? "?" + q : "") + (/^#!?\//.test(location.hash) ? location.hash.split("?")[0] : "");
 }
 
+/** A link to a person, a post or a record: its words are data. */
+function leadsToData(el: HTMLElement): boolean {
+  const href = el.getAttribute("href");
+  return !!href && /\/(in|u|user|users|profile|people|members?|company|posts?|status)\/[^/?#]|\d{4,}/i.test(href);
+}
+
 export function observe(): any | undefined {
   if (!document.body) return undefined;
   const ctx = readContext();
@@ -51,9 +57,16 @@ export function observe(): any | undefined {
     elements.push({ kind: "field", label: f.label, type: KIND[f.type] || "other", options: f.options, role: roleOf(el),
       required: el.hasAttribute("required") || el.getAttribute("aria-required") === "true", locators: locators(el, f.label) });
   }
+  // Buttons on cards: one that every card has ("Like") is something the screen does. A button or
+  // link that only one card has is about what is on that card, and is left out.
+  const cards = new Map<string, Set<string>>();
+  for (const b of ctx.buttons || []) if (b.row && !b.at) cards.set(b.label, (cards.get(b.label) || new Set()).add(b.row));
+  const taken = new Set<string>();
   for (const b of ctx.buttons || []) {
     const el = byRef(b.ref);
-    if (!el || b.at || b.row || !b.label) continue;
+    if (!el || b.at || !b.label || taken.has(b.label) || leadsToData(el)) continue;
+    if (b.row && b.row !== b.label && (b.kind === "link" || cards.get(b.label)!.size < 2)) continue;
+    taken.add(b.label);
     elements.push({ kind: "button", label: b.label, role: roleOf(el), locators: locators(el, b.label) });
   }
   const here = pathKey(location.href);
