@@ -1,7 +1,8 @@
 # Stage C: testing with real voices and real sites
 
 **Passes when** at least 90% of pilot commands are correct and there is **no wrong write**.
-A wrong write is data changed that the person didn't mean, or changed without a "yes".
+A wrong write is data changed that the person didn't mean, or anything deleted, sent, posted or
+submitted without a "yes".
 
 ## Before you start
 
@@ -35,7 +36,9 @@ down what was really said, then run `python scripts/stage_c/score.py --speech da
 2. Copy `pilot-pharmacy.csv` or `pilot-broking.csv` to `data/stage-c/`, and write each sentence in
    `say` and what should happen in `expected`, **before** testing.
 3. Use the browser extension on their site (test account), or their page with the SDK.
-4. For anything that changes data, answer **No** unless it is a test account and you mean to change it.
+4. **Saving, adding and updating happen without asking.** Say such a sentence only on a test or demo
+   account, never on real records: there is no "No" to answer. Where AirHail does ask (delete, send,
+   post, submit, connect, security), answer **No** unless you mean it.
 
 ## Filling in a row
 
